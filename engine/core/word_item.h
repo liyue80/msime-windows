@@ -4,6 +4,7 @@
 #include <string>
 #include <cstdint>
 #include <utility>
+#include <vector>
 
 enum class CandidateSource
 {

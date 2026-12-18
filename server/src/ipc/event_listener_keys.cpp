@@ -1420,6 +1420,12 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     const std::size_t raw_length_before_key = input_before_key.size();
     const std::size_t caret_before_key = GlobalIme::composition.caret_position;
     const bool shift_only = (Global::ModifiersDown & 0b00000111u) == 0b00000001u;
+    // Shift 加大写字母优先作为原样英文输入的开头，不能同时进入 K/U/T/E/M/S/J/Y/R
+    // 特殊模式；否则例如 R 会把 RAID 带入临时日语模式，候选中只剩日语词。
+    const bool shift_letter_special_mode_key =
+        shift_only &&
+        !FanyImeIpc::IsShiftUppercaseLetter(shift_only, static_cast<unsigned int>(Global::Keycode),
+                                            static_cast<unsigned int>(Global::Wch));
     const std::optional<SchemeType> scheme =
         g_inputSession ? std::optional<SchemeType>(g_inputSession->current_scheme_type()) : std::nullopt;
     const bool chinese_scheme = scheme == SchemeType::Quanpin || scheme == SchemeType::Shuangpin;
@@ -1503,33 +1509,33 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
         return;
     }
     if (chinese_scheme && !g_english_input_mode && GetConfiguredQuickPhraseEnabled() && input_before_key.empty() &&
-        Global::Keycode == 'K' && Global::Wch == L'K' && shift_only)
+        Global::Keycode == 'K' && Global::Wch == L'K' && shift_letter_special_mode_key)
         g_quick_phrase_triggered = true;
     if (chinese_scheme && !g_english_input_mode && GetConfiguredRadicalModeEnabled() && input_before_key.empty() &&
-        Global::Keycode == 'U' && Global::Wch == L'U' && shift_only)
+        Global::Keycode == 'U' && Global::Wch == L'U' && shift_letter_special_mode_key)
         g_radical_mode_triggered = true;
     if (date_time_scheme && !g_english_input_mode && GetConfiguredDateTimeModeEnabled() && input_before_key.empty() &&
-        Global::Keycode == 'T' && Global::Wch == L'T' && shift_only)
+        Global::Keycode == 'T' && Global::Wch == L'T' && shift_letter_special_mode_key)
         g_date_time_mode_triggered = true;
     if (chinese_scheme && !g_english_input_mode && GetConfiguredEmojiModeEnabled() && input_before_key.empty() &&
-        Global::Keycode == 'E' && Global::Wch == L'E' && shift_only)
+        Global::Keycode == 'E' && Global::Wch == L'E' && shift_letter_special_mode_key)
         g_emoji_mode_triggered = true;
     if (chinese_scheme && !g_english_input_mode && GetConfiguredKaomojiModeEnabled() && input_before_key.empty() &&
-        Global::Keycode == 'M' && Global::Wch == L'M' && shift_only)
+        Global::Keycode == 'M' && Global::Wch == L'M' && shift_letter_special_mode_key)
         g_kaomoji_mode_triggered = true;
     if (chinese_scheme && !g_english_input_mode && GetConfiguredSymbolModeEnabled() && input_before_key.empty() &&
-        Global::Keycode == 'S' && Global::Wch == L'S' && shift_only)
+        Global::Keycode == 'S' && Global::Wch == L'S' && shift_letter_special_mode_key)
         g_symbol_mode_triggered = true;
     // 超级简拼只留给双拼：全拼直接打声母就是简拼，Shift+J 在全拼下按普通大写 J 处理。
     if (shuangpin_scheme && !g_english_input_mode && GetConfiguredJianpinModeEnabled() && input_before_key.empty() &&
-        Global::Keycode == 'J' && Global::Wch == L'J' && shift_only)
+        Global::Keycode == 'J' && Global::Wch == L'J' && shift_letter_special_mode_key)
         g_jianpin_mode_triggered = true;
     if (chinese_scheme && !g_english_input_mode && GetConfiguredYModeEnabled() && input_before_key.empty() &&
-        Global::Keycode == 'Y' && Global::Wch == L'Y' && shift_only)
+        Global::Keycode == 'Y' && Global::Wch == L'Y' && shift_letter_special_mode_key)
         g_y_mode_triggered = true;
     const bool r_mode_trigger_key = chinese_scheme && !g_english_input_mode && GetConfiguredRModeEnabled() &&
                                     input_before_key.empty() && Global::Keycode == 'R' && Global::Wch == L'R' &&
-                                    shift_only;
+                                    shift_letter_special_mode_key;
     if (r_mode_trigger_key)
     {
         g_r_mode_original_session = g_inputSession;

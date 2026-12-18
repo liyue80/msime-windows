@@ -22,6 +22,13 @@ struct OriginalInputState
     bool candidate_sub_page_active = false;
 };
 
+// 中文模式下由 Shift 产生的 A–Z 大写字母以原样英文输入为先，不能再作为 K/U/T/E/M/S/J/Y/R
+// 这类 Shift 加字母的特殊模式触发键。小写字母、Shift 加标点或数字不受影响。
+inline bool IsShiftUppercaseLetter(bool shift_only, unsigned int virtual_key, unsigned int character) noexcept
+{
+    return shift_only && virtual_key >= 'A' && virtual_key <= 'Z' && character >= L'A' && character <= L'Z';
+}
+
 inline bool IsOriginalInputText(const std::string &input) noexcept
 {
     if (input.empty() || input.front() < 'A' || input.front() > 'Z')

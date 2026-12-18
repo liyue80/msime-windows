@@ -139,6 +139,20 @@ TEST_CASE(OriginalInputOfferIsWithheldInsideSpecialMode)
     REQUIRE(!FanyImeIpc::ShouldOfferOriginalInput("UXin", state));
 }
 
+TEST_CASE(ShiftUppercaseLetterDoesNotBecomeSpecialModeTrigger)
+{
+    for (unsigned int key : {'K', 'U', 'T', 'E', 'M', 'S', 'J', 'Y', 'R'})
+    {
+        REQUIRE(FanyImeIpc::IsShiftUppercaseLetter(true, key, key));
+        REQUIRE(!FanyImeIpc::IsShiftUppercaseLetter(false, key, key));
+        REQUIRE(!FanyImeIpc::IsShiftUppercaseLetter(true, key, key + ('a' - 'A')));
+    }
+    REQUIRE(FanyImeIpc::IsShiftUppercaseLetter(true, 'A', 'A'));
+    REQUIRE(FanyImeIpc::IsShiftUppercaseLetter(true, 'Z', 'Z'));
+    REQUIRE(!FanyImeIpc::IsShiftUppercaseLetter(true, '1', '!'));
+    REQUIRE(!FanyImeIpc::IsShiftUppercaseLetter(true, VK_OEM_PERIOD, '.'));
+}
+
 TEST_CASE(NormalizeKeepsTheOriginalRowFirstWithCloudAiEnglishAndModeRows)
 {
     for (const size_t page_size : {size_t{0}, size_t{1}, size_t{6}, size_t{10}})
