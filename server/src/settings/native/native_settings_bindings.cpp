@@ -225,16 +225,10 @@ const std::vector<PageInfo> &Pages()
     static const std::vector<PageInfo> pages = {
         // 输入在外观之前、也是默认打开的页面：冷启动不用排版候选窗预览、解码皮肤图片。
         {"input", L"输入", L"sidebar/input.svg", &BuildInputPage},
-        {"appearance", L"外观", L"sidebar/appearance.svg", &BuildAppearancePage},
-        // id 沿用 ai-settings：页面原名「AI 与云联想」，整句与云候选分区从「输入」页搬来后改了名。
-        {"ai-settings", L"整句与云候选", L"sidebar/ai.svg", &BuildAiPage},
         {"shortcut", L"快捷键", L"sidebar/shortcut.svg", &BuildShortcutPage},
         {"dict", L"词库", L"sidebar/dictionary.svg", &BuildDictionaryPage},
-        {"skin", L"皮肤", L"sidebar/skin.svg", &BuildSkinPage},
         {"voice", L"语音输入", L"sidebar/voice_input.svg", &BuildVoicePage},
         {"floating-toolbar", L"悬浮工具栏", L"sidebar/floating_toolbar.svg", &BuildFloatingToolbarPage},
-        {"stats", L"统计", L"sidebar/stats.svg", &BuildStatsPage},
-        {"sync-settings", L"数据同步", L"sidebar/sync.svg", &BuildSyncPage},
         {"advanced-settings", L"高级", L"sidebar/advanced.svg", &BuildAdvancedPage},
         {"help-settings", L"帮助", L"sidebar/help.svg", &BuildHelpPage},
         {"about-settings", L"关于", L"sidebar/about.svg", &BuildAboutPage},

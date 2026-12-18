@@ -16,6 +16,6 @@ Direct2D 是唯一渲染后端。
 
 msimeui 只提供通用控件和渲染，不读取 Server 配置、管道会话、词库或全局输入状态。
 
-## 皮肤
+## 外观
 
-候选窗皮肤支持基础配置和画布配置。皮肤清单、配色字段和校验规则见 `skins/README.md` 与 `server/src/skin/candidate_skin_catalog.h`。
+候选窗、悬浮工具栏和设置窗口固定使用内置 Fluent 外观，明暗跟随 Windows 应用主题；`server/src/skin/candidate_skin_catalog.cpp` 仅解析编进程序的 Fluent 清单。

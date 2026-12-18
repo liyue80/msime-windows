@@ -25,7 +25,6 @@
 #include "conversion/chinese_converter.h"
 #include "session/session_factory.h"
 #include "log/candidate_diag_log.h"
-#include "statistics/stats_candidate_capture.h"
 
 using namespace event_listener_detail;
 
@@ -626,13 +625,10 @@ void HandleCreatingWordEscape(uint64_t client_id, uint64_t activation_epoch, uin
 {
     if (FanyImeIpc::ShouldEscapeKeepSelectedWord(GetConfiguredEscapeKeepsSelectedWord(), input_before_key.size()))
     {
-        ResetRescoreRequeryBudget();
         BlockAsyncCandidatePageUpdates();
         g_inputSession->set_pinyin_sequence("");
         g_inputSession->set_pinyin_sequence_with_cases("");
         g_inputSession->recompute_candidates();
-        UpdateCloudInput("");
-        UpdateAiInput("");
         auto &composition = GlobalIme::composition;
         composition.raw_input_with_cases.clear();
         composition.segmented_pinyin.clear();
@@ -684,9 +680,6 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     // contract symmetric before any selection/composition predicates run.
     Global::Keycode = FanyImeIpc::NormalizeNumpadDigitKey(Global::Keycode);
 
-    const bool sensitive_field = (Global::ModifiersDown & FanyImePipeFlags::SensitiveField) != 0;
-    Global::ModifiersDown &= ~FanyImePipeFlags::SensitiveField;
-    NoteAiContextKeySource(client_id, activation_epoch, sensitive_field);
     // 横排候选的左右键：TSF 只在这项生效、且协商过 CompositionRestore 时打这个标记，并且一定会读这次的回复。
     // 是否生效以标记为准而不是再查配置：配置刚改、TSF 还没收到新状态时，两边仍按同一个约定走。
     const bool horizontal_arrow_request = (Global::ModifiersDown & FanyImePipeFlags::HorizontalArrowSelection) != 0;
@@ -855,17 +848,6 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                     }
                 }
             }
-            if (committed_index_in_page >= 0 && MsimeStats::CountsTowardFirstWordSelection(committed_item))
-            {
-                // 造词途中按标点收尾时，前面各段也要都是首位才算命中（同 ProcessSelectionKey）。
-                const auto &creating_word = GlobalIme::composition.creating_word;
-                const bool prior_segments_first = !creating_word.active || creating_word.all_segments_first;
-                const bool original_row_first =
-                    !ui.items.empty() && FanyImeIpc::IsOriginalInputCandidate(ui.items.front());
-                MsimeStats::RecordCandidateSelection(prior_segments_first &&
-                                                     FanyImeIpc::IsFirstPageFirstBehindOriginalRow(
-                                                         original_row_first, ui.page_index, committed_index_in_page));
-            }
             SendCurrentDataToClient(client_id, activation_epoch, request_id);
         }
         else
@@ -925,32 +907,6 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     }
     GlobalIme::composition.segmented_pinyin = g_inputSession->get_pinyin_segmentation_with_cases();
     GlobalIme::composition.raw_input_with_cases = g_inputSession->get_pinyin_sequence_with_cases();
-
-    // 先判断要不要触发云联想
-    // 判断依据：
-    //  - 拼音序列长度是偶数
-    //  - 最后一个字符不是大写字母
-    //
-    // Paging / selection must not bump async generations or re-apply cached
-    // cloud/AI results (that previously reset page_index and re-cached duplicates).
-    const bool suppress_async_lookup = is_paging_key || is_selection_key;
-
-    const auto cloud_query_state = g_inputSession->get_cloud_query_state();
-    if (!suppress_async_lookup && cloud_query_state.should_query)
-    {
-        ScopedKeyStage cloud_query{client_id, activation_epoch, request_id, L"handle-async-query"};
-        UpdateCloudInput(cloud_query_state.query_text, client_id, activation_epoch);
-    }
-
-    const bool ai_eligible =
-        g_inputSession->current_scheme_type() == SchemeType::Quanpin &&
-        g_inputSession->is_all_complete_pure_pinyin() && !GlobalIme::composition.creating_word.active;
-    if (!suppress_async_lookup)
-    {
-        ScopedKeyStage ai_query{client_id, activation_epoch, request_id, L"handle-async-query"};
-        UpdateAiInput(ai_eligible ? g_inputSession->get_pinyin_segmentation() : std::string{}, client_id,
-                      activation_epoch);
-    }
 
     // The shape the key leaves behind: a Backspace that keeps the creating word
     // alive still owes the client's hold a frame even when nothing was restored

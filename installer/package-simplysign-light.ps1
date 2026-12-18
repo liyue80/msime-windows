@@ -1,7 +1,7 @@
 # Build a light (hotfix) installer that only replaces TSF, Server and the settings window assets, then sign its payload
 # and the finished installer with the real Certum certificate exposed by SimplySign Desktop.
 #
-# The light installer carries no dictionaries, neural models or factory config template, so it is
+# The light installer carries no dictionaries or factory config template, so it is
 # only valid on top of an existing full install. Use it for hotfixes that do not add config keys or
 # change data files; otherwise publish a full installer with package-simplysign.ps1.
 #

@@ -303,8 +303,6 @@ CMetasequoiaIME::CMetasequoiaIME()
     _deferredKeyDrainPosted = false;
     _serverUnavailableFallbackActive = false;
     _backspaceHoldArmed = false;
-    _passthroughStatsVirtualKey = 0;
-    _passthroughStatsMessageTime = 0;
     _capsLockTestKeyDownMessageTime = 0;
     _capsLockTestKeyDownPending = false;
     _shiftHotkeyArmed = false;

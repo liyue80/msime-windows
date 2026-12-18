@@ -27,11 +27,6 @@ void PinyinCandidateProvider::reset_cache()
     quanpin_engine_.reset_cache();
 }
 
-void PinyinCandidateProvider::reset_sentence_cache()
-{
-    quanpin_engine_.reset_sentence_cache();
-}
-
 int PinyinCandidateProvider::create_word(SchemeType, std::string pinyin, std::string word)
 {
     return quanpin_engine_.create_word(std::move(pinyin), std::move(word));

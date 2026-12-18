@@ -51,9 +51,4 @@ SessionSnapshot Session::snapshot() const
                            session.normalized_segmentation(), session.candidates(), session.editing_text(),
                            session.caret_position()};
 }
-std::optional<OnlineQuery> Session::online_query() const { return impl_->session.online_query(); }
-bool Session::apply_online_candidate(const OnlineQuery &query, std::string candidate, CandidateSource source)
-{
-    return impl_->session.apply_online_candidate(query, std::move(candidate), source);
-}
 } // namespace metasequoia

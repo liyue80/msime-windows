@@ -1,16 +1,12 @@
 #include <msime/voice/audio_capture.h>
-#include <msime/voice/provider_protocol.h>
 #include <msime/voice/stt_service.h>
 #include <limits>
 
 #include "voice_input_service.h"
 #include "voice_input_gesture.h"
 #include "config/ime_config.h"
-#include "doubao_asr_client.h"
 #include "local_asr.h"
 #include "log/candidate_diag_log.h"
-#include "voice_providers.h"
-#include "voice_batch_protocol.h"
 #include "ipc/ipc.h"
 #include "system_audio_muter.h"
 #include "utils/common_utils.h"
@@ -25,9 +21,6 @@
 #include "voice_insert_receipts.h"
 #include "engine/contracts/voice_insert_receipt.h"
 
-#include "utils/network_proxy.h"
-#include <curl/curl.h>
-#include <nlohmann/json.hpp>
 #include <windows.h>
 
 #include <algorithm>
@@ -55,13 +48,10 @@ void ControlQueueCheckpoint(bool idle);
 namespace
 {
 constexpr unsigned kSampleRate = 16000;
-constexpr long kPolishTimeoutMs = 3000L;
-// DeepSeek thinking spends seconds reasoning before it answers; the user opted into that wait.
-constexpr long kPolishThinkingTimeoutMs = 30000L;
 metasequoia::voice::AudioCapture g_capture;
 std::mutex g_mutex;
 std::vector<float> g_samples;
-// 录音期间边收边识别的会话（豆包，或本地流式模型）；整句识别时为空，音频攒在 g_samples。
+// 录音期间边收边识别的会话（本地流式模型）；批量识别时为空，音频攒在 g_samples。
 std::unique_ptr<StreamingAsr> g_stream_asr;
 std::atomic<std::size_t> g_recorded_frames{0};
 std::atomic<std::uint64_t> g_voice_session{0};
@@ -596,257 +586,18 @@ LRESULT CALLBACK HandleKeyboardHook(int code, WPARAM wparam, LPARAM lparam)
     return CallNextHookEx(g_keyboard_hook, code, wparam, lparam);
 }
 
-size_t WriteResponse(char *data, size_t size, size_t count, void *user)
-{
-    constexpr size_t limit = 1024 * 1024;
-    if (size && count > (std::numeric_limits<size_t>::max)() / size)
-        return 0;
-    const size_t length = size * count;
-    auto &response = *static_cast<std::string *>(user);
-    if (length > limit - response.size())
-        return 0;
-    try
-    {
-        response.append(data, length);
-    }
-    catch (...)
-    {
-        return 0;
-    }
-    return length;
-}
-
-size_t WriteHeader(char *data, size_t size, size_t count, void *user)
-{
-    const size_t n = size * count;
-    std::string line(data, n);
-    for (char &ch : line)
-    {
-        if (ch >= 'A' && ch <= 'Z')
-            ch = static_cast<char>(ch - 'A' + 'a');
-    }
-    const char prefix[] = "x-siliconcloud-trace-id:";
-    const auto pos = line.find(prefix);
-    if (pos != std::string::npos)
-    {
-        std::string value = line.substr(pos + sizeof(prefix) - 1);
-        while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
-            value.erase(value.begin());
-        while (!value.empty() && (value.back() == '\r' || value.back() == '\n' || value.back() == ' '))
-            value.pop_back();
-        *static_cast<std::string *>(user) = std::move(value);
-    }
-    return n;
-}
-
-bool IsSiliconFlowAsr(const VoiceInputConfig &config)
-{
-    std::string provider = config.asr_provider;
-    for (char &ch : provider)
-    {
-        if (ch >= 'A' && ch <= 'Z')
-            ch = static_cast<char>(ch - 'A' + 'a');
-    }
-    return provider == "siliconflow";
-}
-
 struct RecognitionResult
 {
     std::string text;
     std::string error;
 };
 
-std::string JsonErrorMessage(const std::string &body)
-{
-    try
-    {
-        const auto json = nlohmann::json::parse(body);
-        if (json.contains("error"))
-        {
-            const auto &error = json["error"];
-            if (error.is_string())
-                return error.get<std::string>();
-            if (error.is_object())
-            {
-                if (error.contains("message") && error["message"].is_string())
-                    return error["message"].get<std::string>();
-            }
-        }
-        if (json.contains("message") && json["message"].is_string())
-        {
-            std::string message = json["message"].get<std::string>();
-            if (json.contains("code") && !json["code"].is_null())
-                message += "（code " + json["code"].dump() + "）";
-            if (json.contains("data") && json["data"].is_string() && !json["data"].get<std::string>().empty())
-                message += " " + json["data"].get<std::string>();
-            return message;
-        }
-    }
-    catch (...)
-    {
-    }
-    if (body.size() > 240)
-        return body.substr(0, 240) + "...";
-    return body;
-}
-
 RecognitionResult Recognize(const std::vector<float> &samples, const VoiceInputConfig &config)
 {
-    if (VoiceInput::IsLocalAsrProvider(config.asr_provider))
-    {
-        local_asr::RecognitionResult local = local_asr::Recognize(samples, config.local_asr_model, config.language);
-        // 本地识别不会因为「没说话」报错（那只是空文本），出错都是运行库或模型载不进来，属于配置问题，
-        // 静默吞掉用户就只看到每次都没字，所以照配置类错误的做法提示。
-        if (!local.error.empty())
-            ShowVoiceNotice(string_to_wstring(local.error) + L"。");
-        return {std::move(local.text), std::move(local.error)};
-    }
-    const std::string asr_token = VoiceInput::ResolveAsrToken(config);
-    if (asr_token.empty() || config.asr_endpoint.empty())
-        return {{}, "ASR Token 或接口地址为空。"};
-    const std::string model_name = VoiceInput::ResolveAsrModel(config);
-    if (model_name.empty())
-        return {{}, "ASR 模型名为空。"};
-    const bool siliconflow = IsSiliconFlowAsr(config);
-    metasequoia::voice::MultipartRequest payload;
-    try
-    {
-        payload = VoiceInput::BuildBatchTranscription(samples, config);
-    }
-    catch (const metasequoia::voice::VoiceError &)
-    {
-        return {{}, "录音数据无效或超过 20 MiB 上传限制。"};
-    }
-    const int attempts = siliconflow ? 2 : 1;
-    std::string response;
-    std::string trace_id;
-    char curl_error[CURL_ERROR_SIZE] = {};
-    CURLcode result = CURLE_OK;
-    long http_status = 0;
-    for (int attempt = 0; attempt < attempts; ++attempt)
-    {
-        if (attempt > 0)
-            Sleep(400);
-        response.clear();
-        trace_id.clear();
-        curl_error[0] = 0;
-        CURL *curl = curl_easy_init();
-        if (!curl)
-            return {{}, "无法初始化网络请求。"};
-        curl_slist *headers = nullptr;
-        headers = curl_slist_append(headers, ("Authorization: Bearer " + asr_token).c_str());
-        // Some gateways 500 on libcurl's default Expect: 100-continue.
-        headers = curl_slist_append(headers, "Expect:");
-        headers = curl_slist_append(headers, ("Content-Type: " + payload.content_type).c_str());
-        curl_easy_setopt(curl, CURLOPT_URL, config.asr_endpoint.c_str());
-        NetworkProxy::ApplyToCurl(curl);
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-        curl_easy_setopt(curl, CURLOPT_POST, 1L);
-        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload.body.data());
-        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(payload.body.size()));
-        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteResponse);
-        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
-        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, WriteHeader);
-        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &trace_id);
-        curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, curl_error);
-        curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
-        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 60L);
-        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-        result = curl_easy_perform(curl);
-        http_status = 0;
-        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_status);
-        curl_slist_free_all(headers);
-        curl_easy_cleanup(curl);
-        if (result == CURLE_OK && http_status < 500)
-            break;
-    }
-    if (result != CURLE_OK)
-    {
-        const char *detail = curl_error[0] ? curl_error : curl_easy_strerror(result);
-        return {{}, std::string("语音识别请求失败：") + detail};
-    }
-    if (http_status < 200 || http_status >= 300)
-    {
-        std::string detail = JsonErrorMessage(response);
-        if (detail.empty())
-            detail = "HTTP " + std::to_string(http_status);
-        if (http_status >= 500 && siliconflow)
-        {
-            detail += "。这是硅基流动服务端内部错误，模型名 " + model_name + " 本身是官方支持的。";
-            if (!trace_id.empty())
-                detail += " 追踪 ID：" + trace_id + "。";
-        }
-        return {{}, "语音识别失败：" + detail};
-    }
-    try
-    {
-        return {metasequoia::voice::parse_transcription(response), {}};
-    }
-    catch (...)
-    {
-        return {{}, "语音识别返回了无法解析的结果。"};
-    }
-}
-
-bool ShouldPolish(const std::string &text, const VoiceInputConfig &config)
-{
-    return config.polish_text && !text.empty() && !VoiceInput::ResolvePolishToken(config).empty() &&
-           !config.polish_endpoint.empty() && !VoiceInput::ResolvePolishModel(config).empty();
-}
-
-std::string Polish(const std::string &text, const VoiceInputConfig &config)
-{
-    if (!ShouldPolish(text, config))
-        return text;
-    const std::string polish_token = VoiceInput::ResolvePolishToken(config);
-    std::string payload;
-    try
-    {
-        payload = VoiceInput::BuildBatchPolish(text, config);
-    }
-    catch (...)
-    {
-        return text;
-    }
-    CURL *curl = curl_easy_init();
-    if (!curl)
-        return text;
-    std::string response;
-    curl_slist *headers = nullptr;
-    headers = curl_slist_append(headers, "Content-Type: application/json");
-    headers = curl_slist_append(headers, ("Authorization: Bearer " + polish_token).c_str());
-    curl_easy_setopt(curl, CURLOPT_URL, config.polish_endpoint.c_str());
-    NetworkProxy::ApplyToCurl(curl);
-    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload.data());
-    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(payload.size()));
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteResponse);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
-    // Polishing is optional: if it cannot finish promptly, abort the request and
-    // let the caller commit the original ASR text returned below.
-    curl_easy_setopt(
-        curl, CURLOPT_TIMEOUT_MS,
-        VoiceInput::UsesDeepSeekThinking(config.polish_provider, config.polish_endpoint, config.polish_thinking)
-            ? kPolishThinkingTimeoutMs
-            : kPolishTimeoutMs);
-    const CURLcode result = curl_easy_perform(curl);
-    long http_status = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_status);
-    curl_slist_free_all(headers);
-    curl_easy_cleanup(curl);
-    if (result != CURLE_OK || http_status < 200 || http_status >= 300)
-        return text;
-    try
-    {
-        return metasequoia::voice::parse_polished_text(response);
-    }
-    catch (const std::exception &error)
-    {
-        // 润色失败或整段都是思考（剥完为空）：回退原始 ASR 文本，原因进诊断日志。
-        DIAG_LOGF(L"voice: polish failed ({}), committing original asr text", string_to_wstring(error.what()));
-        return text;
-    }
+    local_asr::RecognitionResult local = local_asr::Recognize(samples, config.local_asr_model, config.language);
+    if (!local.error.empty())
+        ShowVoiceNotice(string_to_wstring(local.error) + L"。");
+    return {std::move(local.text), std::move(local.error)};
 }
 
 // Returns the number of characters whose Unicode down/up pair was accepted by
@@ -1017,12 +768,10 @@ bool CommitCtrlVViaClipboard(const std::wstring &text, const VoiceInput::Target 
     return false;
 }
 
-// 录音期间就能出字的识别：豆包流式接口，或本地的流式模型。
+// 录音期间就能出字的识别：本地流式模型。
 bool UsesStreamingAsr(const VoiceInputConfig &config)
 {
-    return VoiceInput::IsDoubaoAsrProvider(config.asr_provider) ||
-           (VoiceInput::IsLocalAsrProvider(config.asr_provider) &&
-            local_asr::SupportsStreaming(config.local_asr_model));
+    return local_asr::SupportsStreaming(config.local_asr_model);
 }
 
 bool ShouldStreamInlinePreedit(const VoiceInputConfig &config)
@@ -1550,22 +1299,9 @@ bool StartRecording()
         return false;
     if (!config.enabled)
         return false;
-    const bool use_doubao = VoiceInput::IsDoubaoAsrProvider(config.asr_provider);
-    const bool use_local = VoiceInput::IsLocalAsrProvider(config.asr_provider);
-    const std::string asr_token = VoiceInput::ResolveAsrToken(config);
-    if (use_local)
+    if (const std::string error = local_asr::ReadinessError(config.local_asr_model); !error.empty())
     {
-        // 本地识别不要 Token，但模型与运行库要先下载；缺了就在开麦之前告诉用户，而不是录完才静默失败。
-        if (const std::string error = local_asr::ReadinessError(config.local_asr_model); !error.empty())
-        {
-            ShowVoiceNotice(string_to_wstring(error) + L"。", VoiceNoticeKind::SettingsNeeded);
-            return false;
-        }
-    }
-    else if (asr_token.empty())
-    {
-        ShowVoiceNotice(L"请先在设置的“语音输入”分区填写当前 ASR 提供商的 API Token。",
-                        VoiceNoticeKind::SettingsNeeded);
+        ShowVoiceNotice(string_to_wstring(error) + L"。", VoiceNoticeKind::SettingsNeeded);
         return false;
     }
     {
@@ -1631,19 +1367,12 @@ bool StartRecording()
                 g_overlay.set_transcript(wide);
             PushInlinePreedit(wide);
         };
-        if (use_doubao)
-            g_stream_asr = std::make_unique<DoubaoAsrClient>(
-                config.asr_endpoint, VoiceInput::UsesDoubaoLegacyAuth(config), config.asr_app_key, asr_token,
-                config.asr_resource_id, config.doubao_enable_itn, config.doubao_enable_punc, config.doubao_enable_ddc,
-                config.doubao_boosting_table_id, std::move(on_partial));
-        else
-            g_stream_asr = std::make_unique<local_asr::StreamingSession>(config.local_asr_model, config.language,
-                                                                         std::move(on_partial));
+        g_stream_asr = std::make_unique<local_asr::StreamingSession>(config.local_asr_model, config.language,
+                                                                     std::move(on_partial));
         if (!g_stream_asr->Start())
         {
             AbortPendingStart("asr start failed");
-            ShowVoiceNotice(use_doubao ? L"无法启动豆包流式语音识别。请检查 config.toml。"
-                                       : L"无法启动本地流式语音识别，请在设置的“语音输入”里检查本地模型。");
+            ShowVoiceNotice(L"无法启动本地流式语音识别，请在设置的“语音输入”里检查本地模型。");
             return false;
         }
     }
@@ -1775,13 +1504,11 @@ void StopRecording(std::uint64_t voice_session, std::uintptr_t lock_ticket)
             {
                 recognition.text = client->Finish();
                 recognition.error = client->LastError();
-                // 同整句的本地识别：出错只会是运行库或模型载不进来，静默吞掉用户就只看到每次都没字。
-                if (!recognition.error.empty() && VoiceInput::IsLocalAsrProvider(config.asr_provider))
+                if (!recognition.error.empty())
                     ShowVoiceNotice(string_to_wstring(recognition.error) + L"。");
             }
             else
                 recognition = Recognize(samples, config);
-            const bool polishing = recognition.error.empty() && ShouldPolish(recognition.text, config);
             {
                 // Session changes and overlay updates share the send lock, so
                 // an old callback cannot repaint or hide a newer recording.
@@ -1795,29 +1522,20 @@ void StopRecording(std::uint64_t voice_session, std::uintptr_t lock_ticket)
                     else if (!recognition.text.empty())
                         g_overlay.set_transcript(string_to_wstring(recognition.text));
                 }
-                if (polishing)
-                {
-                    g_overlay.set_compact_status(WaveOverlay::CompactStatus::Processing);
-                    g_overlay.set_actions_visible(true);
-                    if (g_dismissed_overlay_session != voice_session)
-                        g_overlay.show();
-                }
             }
-            // 识别失败（静音、没说出话、服务商对空音频报错等）保持静默：
-            // 不弹窗、不提交、提示条照常收起，就像什么都没发生。
-            // 但原因要进诊断日志——部署在别的机器上排查时，这是唯一的证据；
-            // 只记服务商名和错误文案，绝不记语音内容或转写文本。
+            // 识别失败（静音、没说出话等）保持静默：不弹窗、不提交，提示条照常收起。
+            // 原因写进诊断日志，只记模型名和错误文案，绝不记语音内容或转写文本。
             if (!recognition.error.empty())
             {
-                DIAG_LOGF(L"voice: asr failed, provider={}, error={}", string_to_wstring(config.asr_provider),
+                DIAG_LOGF(L"voice: asr failed, model={}, error={}", string_to_wstring(config.local_asr_model),
                           string_to_wstring(recognition.error));
             }
-            const std::string text = recognition.error.empty() ? Polish(recognition.text, config) : std::string();
+            const std::string text = recognition.error.empty() ? recognition.text : std::string();
             {
                 std::lock_guard<std::mutex> send_lock(g_send_mutex);
                 if (g_voice_session != voice_session)
                     return;
-                if (!batch_recognition && !polishing && !stream_inline && !text.empty())
+                if (!batch_recognition && !stream_inline && !text.empty())
                     g_overlay.set_transcript(string_to_wstring(text));
             }
             if (!text.empty() && g_voice_session == voice_session)
@@ -1826,13 +1544,11 @@ void StopRecording(std::uint64_t voice_session, std::uintptr_t lock_ticket)
                 std::lock_guard<std::mutex> send_lock(g_send_mutex);
                 if (g_voice_session != voice_session)
                     return;
-                if (batch_recognition || stream_inline || polishing)
+                if (batch_recognition || stream_inline)
                 {
                     g_overlay.set_compact_status(WaveOverlay::CompactStatus::None);
                     g_overlay.set_actions_visible(false);
                     g_overlay.hide();
-                    if (polishing)
-                        g_overlay.set_transcript(L"");
                 }
             }
             if (text.empty() && stream_inline)
@@ -1984,8 +1700,6 @@ bool VoiceInput::Initialize()
 {
     if (g_initialized)
         return true;
-    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
-        return false;
 
     // Failure cleanup for this function only. It never queues Exit unless the
     // control thread actually exists; Shutdown cannot be reused here because it
@@ -2010,7 +1724,6 @@ bool VoiceInput::Initialize()
         g_result_card.shutdown();
         g_overlay.shutdown();
         VoiceInput::ShutdownTargetTracking();
-        curl_global_cleanup();
         g_initialized = false;
     };
 
@@ -2192,6 +1905,5 @@ void VoiceInput::Shutdown()
     if (release_ralt)
         ForceReleaseRAlt();
     if (g_initialized)
-        curl_global_cleanup();
     g_initialized = false;
 }

@@ -27,19 +27,16 @@ You need the **Microsoft Visual C++ 2015–2022 Redistributable (x64)**. The ser
 
 ## What it does
 
-- Chinese full-pinyin input with autocorrect, fuzzy pinyin, long-word prefix completion and letter words
-- Optional cloud candidates, AI suggestions (Chat Completions providers and Jev) and sentence-level models
-- Candidate window skins with light and dark variants, floating toolbar and standalone emoji panel
-- Local input statistics, dictionary management and user-data sync
-- Voice input with streaming recognition and optional cleanup
+- Chinese full-pinyin input with autocorrect, fuzzy pinyin and letter words
+- Fixed built-in Fluent appearance that follows the Windows app theme, floating toolbar and standalone emoji panel
+- Dictionary management and local user-data backup and restore
+- On-device voice input with streaming recognition; optional models are downloaded only when requested
 - User dictionary learning, candidate frequency adjustment and fixed candidate positions
 ## Privacy
 
-An input method sees every keystroke, so the boundaries are stated explicitly in [PRIVACY.md](PRIVACY.md): which features reach the network, what each one sends, what the defaults are, and how to turn each off.
+An input method sees every keystroke, so the boundaries are stated explicitly in [PRIVACY.md](PRIVACY.md): what data is stored locally and what the only network access (model downloads) does.
 
-Two things worth knowing up front. **Cloud candidates are on by default** — the composition spelling goes to Google's input-tools service, and it is the only network feature that works without you supplying a credential. **API tokens are stored in plain text** in `config.toml`, unlike macOS and Linux which use the Keychain and Secret Service.
-
-There is no telemetry, analytics or crash reporting of any kind.
+The input method does not upload typed text, candidates, recordings, dictionaries or learned data anywhere. The only network access is user-requested download of on-device speech recognition models; links open in your browser only when you click them. There is no cloud candidate, AI suggestion, online speech recognition, synchronization, telemetry, analytics or crash reporting. Local data lives under `%LOCALAPPDATA%\metasequoiaime\`.
 
 ## Building and contributing
 

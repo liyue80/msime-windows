@@ -28,12 +28,6 @@ const char *frequency_mode_name(FrequencyAdjustmentMode mode)
     return nullptr;
 }
 
-std::string online_identity(const QueryRequest &request)
-{
-    const std::string &input = request.raw_input_with_cases.empty() ? request.raw_input : request.raw_input_with_cases;
-    return "0:" + input;
-}
-
 std::string first_or_last_han(const std::string &text, bool first)
 {
     auto is_continuation = [](unsigned char c) { return (c & 0xC0) != 0x80; };
@@ -85,7 +79,6 @@ KeyResult InputSession::handle_character(char character)
                                             : static_cast<ImeKeyCode>(std::toupper(static_cast<unsigned char>(character)));
     engine_.handle_key(vk, 0, wch);
     discard_abandoned_phrase_progress();
-    online_requests_.invalidate();
     return {true, std::nullopt, std::nullopt};
 }
 
@@ -129,8 +122,7 @@ KeyResult InputSession::handle_command(Command command)
         caret_.reset();
         engine_.handle_key(ImeKey::Backspace);
         discard_abandoned_phrase_progress();
-        online_requests_.invalidate();
-        return {true, std::nullopt, std::nullopt};
+            return {true, std::nullopt, std::nullopt};
     case Command::CommitCandidate:
         return commit(0);
     case Command::CommitRaw: {
@@ -203,48 +195,6 @@ bool InputSession::set_frequency_adjustment(FrequencyAdjustmentOptions options)
 }
 
 const FrequencyAdjustmentOptions &InputSession::frequency_adjustment() const { return frequency_adjustment_; }
-
-std::optional<OnlineQuery> InputSession::online_query() const
-{
-    if (!has_composition())
-        return std::nullopt;
-    const QueryRequest &request = engine_.get_request();
-    OnlineQuery query;
-    query.scheme = request.scheme;
-    online_requests_.stamp(query);
-    query.identity = online_identity(request);
-    const auto state = get_cloud_query_state();
-    if (!state.should_query)
-        return std::nullopt;
-    query.query_text = state.query_text;
-    query.cache_key = state.cache_key;
-    if (query.query_text.empty())
-        return std::nullopt;
-    query.pinyin_segments = quanpin::split_segments(
-        request.normalized_segmentation.empty() ? query.query_text : request.normalized_segmentation);
-    query.cloud_eligible = true;
-    query.ai_eligible =
-        !query.pinyin_segments.empty() &&
-        std::all_of(query.pinyin_segments.begin(), query.pinyin_segments.end(),
-                    [](const std::string &segment) { return quanpin::is_complete_pinyin_input(segment); });
-    return query;
-}
-
-bool InputSession::apply_online_candidate(const OnlineQuery &query, std::string candidate, CandidateSource source)
-{
-    if (candidate.empty() || (source != CandidateSource::CloudSuggestion && source != CandidateSource::AiSuggestion))
-        return false;
-    const auto current = online_query();
-    if (!current.has_value() || !online_requests_.matches(*current, query) ||
-        (source == CandidateSource::CloudSuggestion && !current->cloud_eligible) ||
-        (source == CandidateSource::AiSuggestion && !current->ai_eligible) ||
-        std::any_of(candidates().begin(), candidates().end(), [&](const WordItem &item) { return item.word == candidate; }))
-        return false;
-    if (engine_.apply_dynamic_candidate(candidate, source) != 0)
-        return false;
-    return std::any_of(candidates().begin(), candidates().end(),
-                       [&](const WordItem &item) { return item.word == candidate && item.source == source; });
-}
 
 void InputSession::switch_scheme(SchemeType scheme_type)
 {
@@ -367,7 +317,6 @@ void InputSession::reset_composition()
     prefix_candidates_active_ = false;
     immediate_phrase_progress_ = {};
     clear_pending_sequence();
-    online_requests_.invalidate();
     engine_.reset();
 }
 
@@ -395,17 +344,8 @@ std::optional<std::string> InputSession::learn_candidate(std::size_t index)
             return std::nullopt;
         }
     }
-    if (selected.prefix_completion)
-    {
-        if (frequency_adjustment_configured_ && frequency_adjustment_.mode == FrequencyAdjustmentMode::Disabled)
-            return std::nullopt;
-        (void)engine_.update_weight_by_pinyin_and_word(SchemeType::Quanpin, selected.canonical_pinyin, selected.word);
+    if (selected.source != CandidateSource::Database && selected.source != CandidateSource::UserDatabase)
         return std::nullopt;
-    }
-    if (selected.source == CandidateSource::Generated || selected.source == CandidateSource::Fallback ||
-        selected.source == CandidateSource::NeuralDesktop || selected.source == CandidateSource::NeuralKeyboard ||
-        selected.source == CandidateSource::Collocation)
-        return learn_sentence_candidate(selected);
     if (!frequency_adjustment_configured_)
     {
         if (selected.source == CandidateSource::Database || selected.source == CandidateSource::UserDatabase)
@@ -426,7 +366,7 @@ KeyResult InputSession::pin_candidate(std::size_t index)
     if (index >= candidates().size())
         return {};
     const auto &selected = candidates()[index];
-    if (selected.latin_word || selected.prefix_completion ||
+    if (selected.latin_word ||
         (selected.source != CandidateSource::Database && selected.source != CandidateSource::UserDatabase))
         return {};
     auto diagnostic = adjust_candidate_frequency(index, {FrequencyAdjustmentMode::Pin, 1, 1}, true);

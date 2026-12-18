@@ -127,7 +127,7 @@ std::string fold_autocorrect_letters(const std::string &text)
 constexpr std::size_t kAutocorrectCutKBest = 9;
 // 合法输入上的纠错读法个数上限：每条都要在按键路径上多解一次词格。
 constexpr std::size_t kLegalCorrectionCutLimit = 3;
-// 合法输入上每处纠正的手误代价，与词格路径分同单位（加载 sc.lm 时是 log10：2.0 =
+// 合法输入上每处纠正的手误代价，与词格启发式路径分同单位（2.0 =
 // 纠错读法的句概率要高出 100 倍才抵得过一处纠正，约等于把手误率估成 1%）。改变字母
 // 数的纠正（多字、漏字）贵一档：合法输入里第二个音节是 e/a/er/an 的真词很多（邪恶
 // xie'e、答案 da'an、其二 qi'er），按多一个字母读都能拼出另一个读音；同价时词库扫描
@@ -206,10 +206,6 @@ SeriesQueryResolution resolve_series_query(const std::string &raw_input, const q
                 {
                     result.costlier_corrected_cuts.push_back(to_segments(cuts[i]));
                     result.costlier_weights.push_back(cuts[i].weight);
-                    result.costlier_promotable.push_back(
-                        std::all_of(cuts[i].segments.begin(), cuts[i].segments.end(), [](const auto &segment) {
-                            return segment.weight <= quanpin::kAutocorrectInsertionWeight;
-                        }));
                 }
             }
         };
@@ -319,7 +315,7 @@ SeriesQueryResolution resolve_series_query(const std::string &raw_input, const q
     else if (autocorrect_types != 0)
     {
         // 合法输入：上面的闸把它整个挡在纠错外。这里只列出纠错读法，主切不动，
-        // 取舍在 arbitrate_legal_corrections 按整句打分。
+        // 取舍在 arbitrate_legal_corrections 按合法切分路径分裁决。
         result.legal_corrected_cuts =
             quanpin::legal_input_correction_cuts(raw_input, segments, autocorrect_types, kLegalCorrectionCutLimit);
     }
@@ -344,7 +340,7 @@ SeriesQueryResolution resolve_series_query(const std::string &raw_input, const q
 // （nia 的 nai「奶」、yongan 复制辅音读成 yong'gan「勇敢」）最多排第 2。字面整词
 // = 词库行、读音字母与敲的字母逐个相同；同一串字母的另一种切分（fangan 的方案/
 // 反感、xian 的先/西安）字母没变，照旧按权重竞争，不受这里约束。字面切分只拼得出
-// 单字或整句时（zi'a'zhe'li'ya、ji'o'a）没有字面整词，纠错照常可以领衔。
+// 单字或只有字面切分时（zi'a'zhe'li'ya、ji'o'a）没有字面整词，纠错照常可以领衔。
 std::string candidate_letters(const WordItem &item)
 {
     return fold_autocorrect_letters(item.canonical_pinyin.empty() ? item.pinyin : item.canonical_pinyin);
@@ -386,11 +382,10 @@ bool literal_jianpin_match(const WordItem &item, const std::string &raw_input)
            quanpin::literal_jianpin_pinyin_match(raw_input, item.pinyin, item.canonical_pinyin);
 }
 
-// 读音就是 key 这条切分的行（整键块）。整句行按敲的读音（pinyin）认：词格整句的
-// canonical_pinyin 是它实际走的读音，开着模糊音时可能与切分不同（min 走成 ming）。
+// 读音就是 key 这条切分的行（整键块）。
 bool reads_full_key(const WordItem &item, const std::string &key)
 {
-    return item.canonical_pinyin == key || (item.sentence_association && item.pinyin == key);
+    return item.canonical_pinyin == key;
 }
 
 void keep_literal_mixed_words_first(std::vector<WordItem> &candidates, const std::string &raw_input)
@@ -419,10 +414,6 @@ std::string escape_sql_text(std::string text)
 QuanpinDictionary::QuanpinDictionary(std::string db_path, metasequoia::RuntimePaths paths)
     : cache_(128), series_cache_(128), segmentation_cache_(128), prefix_miss_cache_(128), resolution_cache_(128),
       lattice_best_path_cache_(64), paths_(std::move(paths)),
-      decoder_(paths_.resource(metasequoia::assets::pinyin_model),
-               paths_.user(metasequoia::assets::pinyin_user_dictionary)),
-      language_model_(&ngram::shared_language_model(paths_.resource(metasequoia::assets::language_model))),
-      neural_keyboard_model_(metasequoia::path_to_utf8(paths_.resource(metasequoia::assets::neural_model_keyboard))),
       db_path_(db_path.empty() ? metasequoia::path_to_utf8(paths_.dictionary(metasequoia::assets::main_dictionary))
                                : std::move(db_path))
 {
@@ -612,184 +603,10 @@ std::vector<WordItem> QuanpinDictionary::query_exact(const std::string &raw_inpu
         }
         append_unique_words(result, literal);
 
-        // 上下文消解（阶段 1）：任一整句来源开着时直接解出主切、同档备选与前几条贵档
-        // 读法的最佳路径分，扣掉各自的手误代价后裁决，静态词频只承担同档的解码前置过滤。
-        // 门控看 any_sentence_source 而不是 word_lattice：只开万象重排（不显示 Trigram 整句）
-        // 时词格照样在内部解码，shiideya 曾因此退回静态排序、让「是爹呀」领衔。
-        // 不能从候选列表读分——
-        // merge_lattice_candidates 会把与已有候选同词的生成行去重掉（already 集），
-        // 最优路径通常恰好就是词库首行，列表里根本看不到它。整句来源全关或边际不足
-        // 时，下面的一切与改造前逐位一致（降级矩阵见任务 design.md）。
-        bool context_reordered = false;
-        if (sentence_association_.any_sentence_source() &&
-            (!resolution.alternative_corrected_cuts.empty() || !resolution.costlier_corrected_cuts.empty()) &&
-            resolution.corrected_segments.size() >= 2 &&
-            quanpin::has_only_complete_pinyin_segments(resolution.corrected_segments))
-        {
-            const auto best_path_score = [this](const quanpin::Segments &cut) -> std::optional<double> {
-                if (cut.size() < 2)
-                {
-                    return std::nullopt;
-                }
-                return lattice_best_path_score(cut);
-            };
-            const auto primary_score = best_path_score(resolution.corrected_segments);
-            if (primary_score.has_value())
-            {
-                // 前置过滤沿用保护位同款 1/100 量级：今天就赢不了晋升的备选不付解码钱。
-                // 基准必须与 merge_alternative_segmentations 的 primary_top_weight 同源，
-                // 即取正读**整键**命中的首位权重、没有整键行时取 0。不能取 result.front()：
-                // result 是 query_series 的完整输出，头部可能是高权重前缀单字（真实词库里
-                // 单字是 1e6+ 的语料计数，见 heuristic_log_prob）或生成的整句。正读两音节
-                // 在词库里没有整词、词格只能用单字拼出路径时，那正是重排价值最高的场景，拿单字
-                // 当基准会在解码之前就把正常备选全筛掉，重排悄悄不生效。同参调用
-                // query_single_path 走缓存，不额外查库。
-                const std::string primary_key = quanpin::join_segments(resolution.corrected_segments);
-                const auto primary_full = query_single_path(raw_input, primary_key, resolution.corrected_segments);
-                const std::int64_t primary_top_weight = primary_full.empty() ? 0 : primary_full.front().weight;
-                const auto alternative_items = quanpin::query_exact_segmentations_keyed_flat(
-                    resolution.alternative_corrected_cuts, db_, statement_cache_,
-                    kAlternativeSegmentationCandidateLimit);
-                // 每个备选切分的最佳词权重：行按权重降序返回，emplace 只留首行。
-                std::unordered_map<std::string, std::int64_t> best_weight_by_key;
-                best_weight_by_key.reserve(alternative_items.size());
-                for (const auto &item : alternative_items)
-                {
-                    best_weight_by_key.emplace(item.key, item.weight);
-                }
-                struct DecodeCandidate
-                {
-                    std::int64_t top_weight = 0;
-                    quanpin::Segments cut;
-                    double penalty = 0.0;
-                };
-                const double primary_penalty = kAutocorrectWeightToLog * resolution.corrected_weight;
-                std::vector<DecodeCandidate> decode_pool;
-                for (const auto &cut : resolution.alternative_corrected_cuts)
-                {
-                    const auto found = best_weight_by_key.find(quanpin::join_segments(cut));
-                    if (found == best_weight_by_key.end() ||
-                        found->second * kAlternativeSegmentationPromotionRatio < primary_top_weight)
-                    {
-                        continue;
-                    }
-                    decode_pool.push_back({found->second, cut, primary_penalty});
-                }
-                std::stable_sort(decode_pool.begin(), decode_pool.end(),
-                                 [](const auto &lhs, const auto &rhs) { return lhs.top_weight > rhs.top_weight; });
-                if (decode_pool.size() > kAutocorrectContextDecodeLimit)
-                {
-                    decode_pool.resize(kAutocorrectContextDecodeLimit);
-                }
-                // 贵档读法按 k-best 次序再解几条，不要求词库有整词：shiideya 的多字读法
-                // shi'de'ya 拼不出整词，却是比换位读法 shi'die'ya（是爹呀）通顺得多的句子。
-                // 它们多付的手误代价按纠错表权重差计入总分。只收结构性手误的读法，见
-                // SeriesQueryResolution::costlier_promotable。
-                size_t costlier_decoded = 0;
-                for (size_t i = 0;
-                     i < resolution.costlier_corrected_cuts.size() && costlier_decoded < kCostlierContextDecodeLimit;
-                     ++i)
-                {
-                    if (!resolution.costlier_promotable[i])
-                    {
-                        continue;
-                    }
-                    ++costlier_decoded;
-                    const auto &cut = resolution.costlier_corrected_cuts[i];
-                    const auto found = best_weight_by_key.find(quanpin::join_segments(cut));
-                    decode_pool.push_back({found == best_weight_by_key.end() ? 0 : found->second, cut,
-                                           kAutocorrectWeightToLog * resolution.costlier_weights[i]});
-                }
-                // 第一遍只解路径分选胜者，只为胜出切分付完整管线的钱。总分 = 路径分 - 手误代价，
-                // 同档读法代价相同，比的仍是纯上下文差。
-                std::optional<double> winner_total;
-                std::int64_t winner_top_weight = 0;
-                quanpin::Segments winner_segments;
-                for (const auto &candidate : decode_pool)
-                {
-                    const auto cut_score = best_path_score(candidate.cut);
-                    if (!cut_score.has_value())
-                    {
-                        continue;
-                    }
-                    const double total = *cut_score - candidate.penalty;
-                    if (!winner_total.has_value() || total > *winner_total)
-                    {
-                        winner_total = total;
-                        winner_top_weight = candidate.top_weight;
-                        winner_segments = candidate.cut;
-                    }
-                }
-                // 用户在主切读音上的选择优先于上下文。调频只改词库权重，而加载 LM 时
-                // 路径分里的权重只剩 dictionary_tiebreak（≤0.07）和 reading_prior，翻不过
-                // 1.0 的边际：不拦的话，用户每次都选班长，办证系照样每次领衔。调频把选中词
-                // 抬到它越过的词之上，所以「主切整键首位权重不低于胜出切分首位」正是用户已经
-                // 把主切读音选到前面的样子；再要求主切键有用户 upsert，把这条限制在用户
-                // 表达过偏好的键上，出货词频本身仍交给上下文裁决。不接管时走下面的静态
-                // 合并，它按权重排序，调频照常生效。只在边际达标后才查日志，不给每次按键加查询。
-                const auto user_prefers_primary = [&] {
-                    return primary_top_weight >= winner_top_weight && user_prefers_reading(primary_key);
-                };
-                if (winner_total.has_value() &&
-                    *winner_total - (*primary_score - primary_penalty) >= kAutocorrectContextMarginLog &&
-                    !user_prefers_primary())
-                {
-                    // 边际达标：胜出切分领衔。merge_alternative_segmentations 假定传入
-                    // result 的头部是主切词库行，所以这里仍以主切为锚组装其余列表（从
-                    // 合并池摘掉胜出切分），再把胜出列表接到最前。胜出列表占满首页时，
-                    // 原保护位钉的名次随整体后移——首页本就该是胜出读音的词。
-                    std::vector<quanpin::Segments> remaining_alternatives;
-                    remaining_alternatives.reserve(alternative_segmentations.size());
-                    const std::string winner_key = quanpin::join_segments(winner_segments);
-                    for (const auto &alternative : alternative_segmentations)
-                    {
-                        if (quanpin::join_segments(alternative) != winner_key)
-                        {
-                            remaining_alternatives.push_back(alternative);
-                        }
-                    }
-                    std::vector<WordItem> rest =
-                        merge_alternative_segmentations(raw_input, pinyin_segmentation_, resolution.corrected_segments,
-                                                        remaining_alternatives, std::move(result));
-                    // query_series 的 count 从整键递减到 1，返回的不只是胜出切分的整键行，还有它
-                    // 首音节的全部单字。整句与词格行跟整键行同键——append_ime_fallback 用完整
-                    // segmentation 填 canonical_pinyin，词格 select_distinct 用 path->key——所以
-                    // 按 canonical_pinyin == winner_key 能干净地把前缀行摘出去。
-                    //
-                    // 同档胜者只能出自用 query_exact_segmentations_keyed_flat 收精确键的那段池，
-                    // 整键档走 query_single_cut_keyed 的精确键分支，canonical 就是 winner_key。
-                    // 贵档胜者可能没有整词（shi'de'ya），整键档会退到前缀区间扫描，那种行的 key
-                    // 是别的读音，按这个判据沉到前缀块——它们本来就不是用户敲的读音，沉下去正好；
-                    // 整句行仍带 winner_key，照样领衔。
-                    //
-                    // 不切开会破坏 merge_alternative_segmentations 的既有分层（merged_full 在前、
-                    // 前缀作为 remaining 追加）：query_series(ban'zheng) 先出 办证/辩证/整句，再出
-                    // 班/办/半/般…，而班长、搬账这些同键位整词在 rest 里、排在单字之后，整组被挤
-                    // 出首页。这里恢复同一分层：整键块、rest、前缀块。
-                    std::vector<WordItem> winner_full;
-                    std::vector<WordItem> winner_prefix;
-                    for (auto &item : query_series(raw_input, winner_key, winner_segments))
-                    {
-                        (reads_full_key(item, winner_key) ? winner_full : winner_prefix).push_back(std::move(item));
-                    }
-                    // 贵档胜者没有整词、也没有整句行时（整句来源只开了重排、模型没载入），
-                    // 整键块是空的；不能让主切的行顶回首位，由胜者的最长前缀词领衔。
-                    if (winner_full.empty())
-                    {
-                        winner_full.swap(winner_prefix);
-                    }
-                    result = std::move(winner_full);
-                    append_unique_words(result, std::move(rest));
-                    append_unique_words(result, std::move(winner_prefix));
-                    context_reordered = true;
-                }
-            }
-        }
-
         // Query-time disambiguation (patent M3): the alternative readings of the
         // same typo compete with the primary cut under dictionary word
         // frequency; the best one keeps a protected slot near the top.
-        if (!context_reordered && !alternative_segmentations.empty())
+        if (!alternative_segmentations.empty())
         {
             result = merge_alternative_segmentations(raw_input, pinyin_segmentation_, resolution.corrected_segments,
                                                      alternative_segmentations, std::move(result));
@@ -817,12 +634,9 @@ std::vector<WordItem> QuanpinDictionary::query_exact(const std::string &raw_inpu
             result = merge_alternative_segmentations(raw_input, pinyin_segmentation_, segments,
                                                      alternative_segmentations, std::move(result));
         }
-        // 字面切分先争出领衔，纠错读法再与领衔的那条比：纠错胜出时第 2 位是得分最高的字面读法。
-        quanpin::Segments leading_segments;
-        result = arbitrate_literal_segmentations(raw_input, segments, std::move(result), leading_segments);
         if (!resolution.legal_corrected_cuts.empty())
         {
-            result = arbitrate_legal_corrections(raw_input, leading_segments, resolution.legal_corrected_cuts,
+            result = arbitrate_legal_corrections(raw_input, segments, resolution.legal_corrected_cuts,
                                                  std::move(result));
         }
         if (promotes_literal_whole_word)
@@ -861,12 +675,6 @@ std::vector<WordItem> QuanpinDictionary::query_exact(const std::string &raw_inpu
         keep_literal_mixed_words_first(literal_mixed, raw_input);
         append_unique_words(literal_mixed, result);
         result = std::move(literal_mixed);
-    }
-    if (sentence_association_.context_candidate_rerank && !rescoring_context_.empty() &&
-        remove_delimiters(pinyin_segmentation_) == remove_delimiters(raw_input))
-    {
-        quanpin::rerank_dictionary_candidates(result, pinyin_segmentation_, neural_keyboard_model_.get(),
-                                              rescoring_context_);
     }
     series_cache_.insert(resolution.cache_key, result);
     current_candidate_list_ = result;
@@ -965,119 +773,8 @@ std::vector<WordItem> QuanpinDictionary::query_series(const std::string &raw_inp
         quanpin::Segments partial_segments(segments.begin(), segments.begin() + static_cast<std::ptrdiff_t>(count));
         const std::string partial_segmentation = quanpin::join_segments(partial_segments);
         const std::string partial_input = remove_delimiters(partial_segmentation);
-        // 整句联想只对完整输入出一句。前缀查不到词时 query_single_path 会补一条 Google 整句，
-        // 留着就会在长句后面缀上一串越来越短的子串整句；前缀只取词库里真有的词，
-        // 查不到就交给更短的前缀。
-        auto partial_result = count < segments.size()
-                                  ? query_prefix_path(partial_input, partial_segmentation, partial_segments)
-                                  : query_single_path(partial_input, partial_segmentation, partial_segments);
-        // 前缀命中的 cache_ 条目可能是这串当初作为完整输入时查的，带着兜底整句。
-        if (count < segments.size())
-        {
-            partial_result.erase(std::remove_if(partial_result.begin(), partial_result.end(),
-                                                [](const WordItem &item) {
-                                                    return item.source == CandidateSource::Fallback &&
-                                                           item.sentence_association;
-                                                }),
-                                 partial_result.end());
-        }
+        auto partial_result = query_single_path(partial_input, partial_segmentation, partial_segments);
         result.insert(result.end(), partial_result.begin(), partial_result.end());
-    }
-
-    // 含 t、k 这类单字母段的切分（maiyijiantxu 的 mai'yi'jian't'xu）平时不解整句：那些段只是简拼，
-    // 词格查不出能覆盖它们的词。它们都落在某个字母词里时，词格能借字母词把整串解通。
-    // Google 解码器会把这些字母当声母另行猜读音，只给全是完整音节的输入用。
-    const bool complete_segments = quanpin::has_only_complete_pinyin_segments(segments);
-    const bool latin_segments = !complete_segments && latin_words()->covers_incomplete_segments(segments);
-    if (segments.size() >= 2 && (complete_segments || latin_segments))
-    {
-        // 两条整句来源各出一句：词格（kenlm 三元模型打分）在前，Google 解码器在后。
-        // 词格换成 sc.lm 之后整体比 Google 那条准，所以由它占首位；Google 那条保留，
-        // 它在词格覆盖不到的输入上仍然有用。两边都只出一句，免得近似重复的整句把
-        // 候选页挤满。
-        //
-        // 两条都插在 generated_sentence_insert_position 给的位置上，也就是开头那串
-        // 「整串拼音精确命中词库」的候选之后：整句是猜出来的，不该压过词库里真有的
-        // 短语。相对次序仍由插入点决定——merge_lattice_candidates 算出的位置就是这条
-        // Fallback 所在的下标，词格随后落在它之前。
-        //
-        // Google 解码器自己重新切分，这正是它的价值所在（词格覆盖不到的输入靠它），
-        // 所以默认喂裸串。但手动分隔符是用户明确表达的切分意图，去掉之后 nu'e 会被
-        // 它读成 nüe 而出「虐」。撇号本来就是它认的音节分隔符
-        // 撇号传的），手打分隔符时原样传下去即可。
-        //
-        // 不管走哪条，送进去之前都要把 ü 换成它认的写法：它的音节表里只有 nue/lue，
-        // nve 会被拆成 nv + e。见 quanpin::to_google_spelling。
-        // Google 整句（Fallback）：仅在开关打开时才解码、才出候选。
-        if (sentence_association_.google && complete_segments)
-        {
-            const std::string google_input =
-                raw_input.find('\'') != std::string::npos
-                    ? quanpin::to_google_spelling(raw_input)
-                    : remove_delimiters(quanpin::to_google_spelling(segmentation.empty() ? raw_input : segmentation));
-            const std::string google_sentence = search_sentence_from_ime_engine(google_input);
-            if (!google_sentence.empty())
-            {
-                const auto duplicate = std::find_if(result.begin(), result.end(),
-                                                    [&](const WordItem &item) { return item.word == google_sentence; });
-                if (duplicate == result.end())
-                {
-                    // 整句 fallback 必须带上 canonical quanpin，否则以它结尾的造词无法落库：
-                    // update_creating_word_progress 依赖 canonical_pinyin 才能拼出完整读音。
-                    // segmentation 为空时保持为空，交由既有逻辑判定为不可落库。
-                    const size_t insert_at = quanpin::generated_sentence_insert_position(result, segments);
-                    WordItem sentence(segmentation.empty() ? raw_input : segmentation, google_sentence, 1,
-                                      CandidateSource::Fallback, segmentation);
-                    sentence.sentence_association = true;
-                    result.insert(result.begin() + static_cast<std::ptrdiff_t>(insert_at), std::move(sentence));
-                }
-            }
-        }
-
-        // 词格给 Trigram 候选和神经模型共用：只开神经时仍在内部解出 n-best 供它重排，
-        // 但不把词格自己的首选显示出来。神经模型不自己造句，只在这批路径中选一句。
-        std::vector<quanpin::SourcedLatticeReranker> neural_rerankers;
-        if (sentence_association_.neural_keyboard && neural_keyboard_model_.get() != nullptr)
-        {
-            neural_rerankers.push_back({quanpin::make_neural_reranker(neural_keyboard_model_.get(), rescoring_context_),
-                                        CandidateSource::NeuralKeyboard});
-        }
-        if (sentence_association_.neural_desktop && neural_desktop_model_.get() != nullptr)
-        {
-            neural_rerankers.push_back({quanpin::make_neural_reranker(neural_desktop_model_.get(), rescoring_context_),
-                                        CandidateSource::NeuralDesktop});
-        }
-        // 万象语法模型不再单独重排：加成分只在词格解码期注入一次，〔万象〕行即解码最优路径
-        // （见 WordLatticeOptions::include_collocation_best）。
-        quanpin::WordLatticeOptions lattice_options;
-        const bool has_collocation =
-            collocation_db_ != nullptr && collocation_db_->valid() && sentence_association_.collocation_weight != 0.0;
-        // 神经模型和去重补位都需要完整候选池；否则只解最优的一条。
-        const bool needs_alternatives = !neural_rerankers.empty() || (sentence_association_.word_lattice &&
-                                                                      sentence_association_.show_next_on_duplicate);
-        lattice_options.nbest = needs_alternatives ? static_cast<int>(neural::RerankOptions{}.max_paths) : 1;
-        lattice_options.include_lattice_best = sentence_association_.word_lattice;
-        lattice_options.include_collocation_best = sentence_association_.collocation_rerank && has_collocation;
-        lattice_options.show_next_on_duplicate = sentence_association_.show_next_on_duplicate;
-        lattice_options.language_model = language_model_;
-        lattice_options.allow_latin_segments = latin_segments;
-        // 万象语法模型的搭配项：逐边叠加字级搭配分，与三元模型在同一 Viterbi 里竞争。
-        // query() 是自然对数域，乘 kLnToLog10 换到词格的 log10 域；六参数来自配置。
-        if (has_collocation)
-        {
-            lattice_options.collocation_scorer = [db = collocation_db_,
-                                                  config = sentence_association_.collocation_grammar](
-                                                     std::string_view tail, std::string_view word, bool is_rear) {
-                return db->query(std::string(tail), std::string(word), is_rear, config) * quanpin::kLnToLog10;
-            };
-            lattice_options.collocation_weight = sentence_association_.collocation_weight;
-        }
-        if (sentence_association_.word_lattice || !neural_rerankers.empty() || lattice_options.include_collocation_best)
-        {
-            quanpin::merge_lattice_candidates(result, segments, lattice_lookup(lattice_options.span_limit),
-                                              segmentation.empty() ? raw_input : segmentation, lattice_options,
-                                              neural_rerankers);
-        }
     }
 
     if (result.size() < kSparsePinyinFallbackThreshold)
@@ -1099,7 +796,6 @@ std::vector<WordItem> QuanpinDictionary::query_single_path(const std::string &ra
     }
 
     std::vector<WordItem> result = query_database(segments, segmentation);
-    result = append_ime_fallback(raw_input, segmentation, std::move(result));
     cache_.insert(cache_key, result);
     return result;
 }
@@ -1125,7 +821,7 @@ std::vector<WordItem> QuanpinDictionary::query_prefix_path(const std::string &ra
     }
     else
     {
-        // 兜底整句只在词库查不到时才补，所以这正是 query_single_path 会写入的值。
+        // 空结果与 query_single_path 的查询结果一致。
         cache_.insert(cache_key, result);
     }
     return result;
@@ -1328,184 +1024,13 @@ std::vector<WordItem> QuanpinDictionary::merge_alternative_segmentations(
     return merged;
 }
 
-// 合法输入常有不止一种等音节数的切分：yibananzhao 既是 yi'ba'nan'zhao 也是
-// yi'ban'an'zhao，最少音节规则平局时取较短的首音节，于是固定落在前者、出「一把难找」。
-// 切分是在查词之前定的，没有上下文，这里把它交给整句打分：
-//   - 任一条切分在词库里有整词（fang'an 的方案 / fan'gan 的反感、西安）时不介入，那是
-//     merge_alternative_segmentations 按词频比的单词级歧义，已经调好，不该被整句分翻动；
-//   - 否则各切分解一遍词格，路径分最高的领衔，同分仍是原切分（最少音节规则降为平局判据）；
-//   - 输的一方分差不超过 kLegalInputRunnerUpGapLog 时，它的整句占第 2 位；更远就不出，
-//     免得每个带 n/ng 歧义的输入都在第 2 位挂一句不通的话。
-// 只在整句来源开着时介入：整句来源全关时没有整句可比，结果与改造前逐位一致。用户在原
-// 切分键上调过频或造过词时，原切分不让出领衔（同 arbitrate_legal_corrections）。
-std::vector<WordItem> QuanpinDictionary::arbitrate_literal_segmentations(const std::string &raw_input,
-                                                                         const quanpin::Segments &segments,
-                                                                         std::vector<WordItem> result,
-                                                                         quanpin::Segments &leading_segments)
-{
-    leading_segments = segments;
-    if (!sentence_association_.any_sentence_source() || result.empty() || segments.size() < 2 ||
-        raw_input.find('\'') != std::string::npos || !quanpin::has_only_complete_pinyin_segments(segments))
-    {
-        return result;
-    }
-
-    // 主切分必须就是字面切分之一（别名改写过字母的读法不算），备选是其余等音节数的切分。
-    bool primary_is_literal = false;
-    std::vector<quanpin::Segments> alternatives;
-    for (auto &cut : quanpin::enumerate_min_segmentations(raw_input, kLiteralSegmentationEnumerateLimit))
-    {
-        cut = normalize_umlaut_aliases(std::move(cut));
-        if (cut == segments)
-        {
-            primary_is_literal = true;
-        }
-        else if (alternatives.size() < kLiteralSegmentationDecodeLimit)
-        {
-            alternatives.push_back(std::move(cut));
-        }
-    }
-    if (!primary_is_literal || alternatives.empty())
-    {
-        return result;
-    }
-
-    std::vector<quanpin::Segments> all_cuts = alternatives;
-    all_cuts.push_back(segments);
-    if (!quanpin::query_exact_segmentations_keyed_flat(all_cuts, db_, statement_cache_, 1).empty())
-    {
-        return result;
-    }
-
-    const auto primary_score = lattice_best_path_score(segments);
-    if (!primary_score.has_value())
-    {
-        return result;
-    }
-    std::optional<double> best_score;
-    const quanpin::Segments *best_cut = nullptr;
-    for (const auto &cut : alternatives)
-    {
-        const auto score = lattice_best_path_score(cut);
-        if (score.has_value() && (!best_score.has_value() || *score > *best_score))
-        {
-            best_score = score;
-            best_cut = &cut;
-        }
-    }
-    if (best_cut == nullptr)
-    {
-        return result;
-    }
-
-    const std::string primary_key = quanpin::join_segments(segments);
-    const std::string best_key = quanpin::join_segments(*best_cut);
-    const auto is_sentence_of = [](const std::string &key) {
-        return [&key](const WordItem &item) { return reads_full_key(item, key); };
-    };
-    const bool alternative_leads = *best_score > *primary_score && !user_prefers_reading(primary_key);
-    const double gap = alternative_leads ? *best_score - *primary_score : *primary_score - *best_score;
-    if (!alternative_leads)
-    {
-        if (gap > kLegalInputRunnerUpGapLog)
-        {
-            return result;
-        }
-        // 第 2 位只要一句。Trigram 整句开着时直接用打分时解出的那条最优路径，与 merge_lattice_candidates
-        // 造的行同形；不必为这一行再跑一遍带神经重排的 query_series。只开神经等来源时 Trigram 行不显示，
-        // 那就照常查一遍，取它的整键块首行（词库里没有这条切分的整词，上面已经排除，整键块就是整句行）。
-        std::optional<WordItem> runner;
-        if (sentence_association_.word_lattice)
-        {
-            if (const auto path = lattice_best_path(*best_cut))
-            {
-                runner = WordItem(best_key, path->sentence, static_cast<std::int64_t>(path->log_prob * 1000.0),
-                                  CandidateSource::Generated, path->key);
-                runner->sentence_association = true;
-            }
-        }
-        else
-        {
-            const auto alternative = query_series(raw_input, best_key, *best_cut);
-            const auto found = std::find_if(alternative.begin(), alternative.end(), is_sentence_of(best_key));
-            if (found != alternative.end())
-            {
-                runner = *found;
-            }
-        }
-        if (!runner.has_value())
-        {
-            return result;
-        }
-        std::vector<WordItem> merged;
-        merged.push_back(result.front());
-        append_unique_words(merged, {*runner});
-        append_unique_words(merged, result);
-        return merged;
-    }
-
-    leading_segments = *best_cut;
-    // 同 query_exact 里纠错的上下文消解：胜出切分的整键块（整句行）领衔，其余照旧，
-    // 胜出切分的前缀词垫底；整键块为空时（整句只开了重排、模型没载入）由前缀词领衔。
-    std::vector<WordItem> winner_full;
-    std::vector<WordItem> winner_prefix;
-    for (auto &item : query_series(raw_input, best_key, *best_cut))
-    {
-        (reads_full_key(item, best_key) ? winner_full : winner_prefix).push_back(std::move(item));
-    }
-    if (winner_full.empty())
-    {
-        winner_full.swap(winner_prefix);
-    }
-    if (winner_full.empty())
-    {
-        leading_segments = segments;
-        return result;
-    }
-    // 原切分的整句：分差以内占第 2 位，更远就整组不出（前缀词照留）。
-    // 原切分的前缀区间扫描会捞出胜出切分的词，读音却记在原切分上（yi'ba 扫出「一般」，pinyin 是
-    // yi'ba）：同一个词两边都有时换成胜出切分那一行，选它才按 yi'ban 消耗字母。位置不变。
-    std::unordered_map<std::string, const WordItem *> winner_prefix_by_word;
-    for (const auto &item : winner_prefix)
-    {
-        winner_prefix_by_word.emplace(item.word, &item);
-    }
-    std::vector<WordItem> primary_sentences;
-    std::vector<WordItem> rest;
-    for (auto &item : result)
-    {
-        if (reads_full_key(item, primary_key))
-        {
-            primary_sentences.push_back(std::move(item));
-            continue;
-        }
-        const auto same_word = winner_prefix_by_word.find(item.word);
-        rest.push_back(same_word == winner_prefix_by_word.end() ? std::move(item) : *same_word->second);
-    }
-    std::vector<WordItem> merged;
-    merged.push_back(winner_full.front());
-    if (gap <= kLegalInputRunnerUpGapLog && !primary_sentences.empty())
-    {
-        append_unique_words(merged, {primary_sentences.front()});
-        append_unique_words(merged, winner_full);
-        append_unique_words(merged, primary_sentences);
-    }
-    else
-    {
-        append_unique_words(merged, winner_full);
-    }
-    append_unique_words(merged, rest);
-    append_unique_words(merged, winner_prefix);
-    return merged;
-}
-
-// 合法输入上的手误（ziazheliya、jioa、jiuzheeyang、nia）按噪声信道整句打分：
+// 合法输入上的手误（ziazheliya、jioa、jiuzheeyang、nia）按噪声信道路径分打分：
 //   总分 = 词格最佳路径分 - 每处纠正的手误代价（换位 2.0，多字/漏字 3.0）
 // 原读法代价为 0。最高分领衔，另一方的最佳读法占第 2 位：纠错领衔时原读法永远在
 // 第 2 位（纠错可能误判，原读法要留在手边）；原读法领衔时，纠错读法只在分差不超过
 // kLegalInputRunnerUpGapLog 时出现，否则整组不出——碰巧能纠成别的音节的输入很多，
 // 语言模型都不认的读法不该挂在第 2 位。
-// 打分不看整句候选开关：那个开关管的是显示不显示整句候选，判断用户想打哪个读音
+// 打分用于判断用户想打哪个读音，
 // 是另一件事。用户在原读法键上调过频或造过词时，纠错不抢领衔（同上下文接管）。
 std::vector<WordItem> QuanpinDictionary::arbitrate_legal_corrections(
     const std::string &raw_input, const quanpin::Segments &plain_segments,
@@ -1716,7 +1241,6 @@ std::vector<WordItem> QuanpinDictionary::arbitrate_fault_slots(const std::string
     }
 
     quanpin::WordLatticeOptions options;
-    options.language_model = language_model_;
     // 与 lattice_best_path 同参：不带模糊音，裁决只认敲定的读音。跨度行数与 n-best
     // 收窄：这条解码只为选出胜出读音，不供展示；每键前缀都要跑一遍，查询量必须
     // 比主词格小一档（10-20 任务性能预算：单次增量 ≤2× 长句解码耗时）。
@@ -2114,8 +1638,7 @@ std::optional<quanpin::LatticePath> QuanpinDictionary::lattice_best_path(const q
     // 仲裁回到只用 kenlm：切分/纠错裁决不再让 octagram 参与。搭配项是当前同音/切分被带偏的
     // 放大器之一，而 librime 的切分器也不由 grammar 驱动（见 design D1）。
     quanpin::WordLatticeOptions lattice_options;
-    lattice_options.language_model = language_model_;
-    // 不带模糊音：这个分用来裁决切分与纠错，模糊读音只给敲定的切分多出整句，不参与投票。
+    // 不带模糊音：这个分用来裁决切分与纠错，模糊读音不参与投票。
     // 带上它，字面读法会借模糊读音的分压过纠错（jiuzheeyang 的「就这恶言」压过「就这样」）。
     const auto lookup = lattice_lookup(lattice_options.span_limit, false);
     auto cut_paths = quanpin::decode_word_lattice(cut, lookup, lattice_options);
@@ -2135,39 +1658,6 @@ bool QuanpinDictionary::user_prefers_reading(const std::string &key)
     return user_dictionary::has_user_upsert_for_key(
         metasequoia::path_to_utf8(paths_.user(metasequoia::assets::user_journal)),
         user_dictionary::DictionaryKind::Pinyin, key);
-}
-
-std::vector<WordItem> QuanpinDictionary::append_ime_fallback(const std::string &raw_input,
-                                                             const std::string &segmentation,
-                                                             std::vector<WordItem> result)
-{
-    if (!result.empty())
-    {
-        return result;
-    }
-    // 这条兜底整句也来自 Google 解码器，随「Google 整句联想」开关一起关闭。
-    if (!sentence_association_.google)
-    {
-        return result;
-    }
-
-    const std::string normalized = remove_delimiters(segmentation.empty() ? raw_input : segmentation);
-    const std::string sentence = search_sentence_from_ime_engine(normalized);
-    if (sentence.empty())
-    {
-        return result;
-    }
-
-    const auto exists =
-        std::find_if(result.begin(), result.end(), [&](const WordItem &item) { return item.word == sentence; });
-    if (exists == result.end())
-    {
-        // 同上，整句 fallback 需要 canonical quanpin 才能参与造词落库。
-        result.emplace_back(segmentation.empty() ? raw_input : segmentation, sentence, 1, CandidateSource::Fallback,
-                            segmentation);
-        result.back().sentence_association = true;
-    }
-    return result;
 }
 
 std::vector<WordItem> QuanpinDictionary::append_sparse_pinyin_fallbacks(const quanpin::Segments &segments,
@@ -2340,7 +1830,7 @@ int QuanpinDictionary::create_word_from_canonical_pinyin(std::string pinyin, std
     // 不再走 do_validate：这里的音节边界由调用方（canonical 键）显式给定，上面已按
     // split_segments 校验过段数、逐段完整性，jp 也是每段一字母、长度必然等于字数。
     // do_validate 会先 remove_delimiters 再用贪心 correction 重切，把 qi'e'huan 断成
-    // qie'huan（段数 3→2），从而误杀这条合法整句——正是 AI / 云联想选中却入不了库的根因。
+    // qie'huan（段数 3→2），从而误杀这条合法切分。
     return store_new_word(pinyin, jp, word, permanent);
 }
 
@@ -2422,14 +1912,6 @@ int QuanpinDictionary::insert_word_to_series_cache_key(const std::string &cache_
 {
     auto list = series_cache_.get(cache_key).value_or(std::vector<WordItem>{});
 
-    // Keep at most one cloud/AI suggestion in the series cache for this key.
-    if (source == CandidateSource::AiSuggestion || source == CandidateSource::CloudSuggestion)
-    {
-        list.erase(
-            std::remove_if(list.begin(), list.end(), [source](const WordItem &item) { return item.source == source; }),
-            list.end());
-    }
-
     const auto exists = std::find_if(list.begin(), list.end(), [&](const WordItem &item) { return item.word == word; });
     if (exists == list.end())
     {
@@ -2439,30 +1921,12 @@ int QuanpinDictionary::insert_word_to_series_cache_key(const std::string &cache_
         }
         else
         {
-            const size_t index = source == CandidateSource::AiSuggestion ? std::min<size_t>(2, list.size()) : 1;
-            list.insert(list.begin() + index, WordItem(pinyin, word, 1, source));
-        }
-    }
-
-    if (source == CandidateSource::CloudSuggestion)
-    {
-        const auto ai = std::find_if(list.begin(), list.end(),
-                                     [](const WordItem &item) { return item.source == CandidateSource::AiSuggestion; });
-        if (ai != list.end())
-        {
-            WordItem ai_item = std::move(*ai);
-            list.erase(ai);
-            list.insert(list.begin() + std::min<size_t>(2, list.size()), std::move(ai_item));
+            list.insert(list.begin() + std::min<size_t>(1, list.size()), WordItem(pinyin, word, 1, source));
         }
     }
 
     series_cache_.insert(cache_key, list);
     return OK;
-}
-
-std::string QuanpinDictionary::search_sentence_from_ime_engine(const std::string &user_pinyin)
-{
-    return decoder_.sentence(user_pinyin);
 }
 
 void QuanpinDictionary::reset_state()
@@ -2482,7 +1946,6 @@ void QuanpinDictionary::reset_cache()
     prefix_miss_cache_.clear();
     lattice_best_path_cache_.clear();
     lattice_span_cache_.clear();
-    prefix_completion_cache_.clear();
     latin_words_stale_ = true;
 }
 
@@ -2498,7 +1961,7 @@ quanpin::WordLatticeLookup QuanpinDictionary::lattice_lookup(int limit, bool wit
     // 按值捕获：这次查询里缓存若被清掉、表被重读，这个查询函数仍用它拿到的那一份。
     auto lookup = [this, latin = latin_words(), db_lookup = std::move(db_lookup)](const quanpin::Segments &span) {
         auto rows = db_lookup(span);
-        quanpin::prepend_latin_lexemes(*latin, span, language_model_, rows);
+        quanpin::prepend_latin_lexemes(*latin, span, rows);
         return rows;
     };
     return [this, lookup = std::move(lookup), limit, fuzzy](const quanpin::Segments &span) {
@@ -2534,72 +1997,6 @@ void QuanpinDictionary::set_fuzzy_pinyin(metasequoia::FuzzyPinyinOptions options
     // 词格跨度、最佳路径分和按它们排出的候选列表都按旧规则算出。规则只在设置页改，
     // 清一次比给每层缓存的键都带上规则简单，也不会让关掉模糊音后读到带模糊行的旧列表。
     reset_cache();
-}
-
-void QuanpinDictionary::reset_sentence_cache()
-{
-    // 整句和上文词库重排的结果只经 series_cache_ 缓存；cache_ 是逐前缀的
-    // 词库行加 Google 整句，segmentation_cache_ 是纯切分，都不受重排影响。
-    series_cache_.clear();
-}
-
-void QuanpinDictionary::set_sentence_association(const SentenceAssociationOptions &options)
-{
-    if (sentence_association_ == options)
-    {
-        return;
-    }
-    // 打字闸门每段输入只翻效果档的模型路径：那种改动只影响 series_cache_，
-    // 别把逐前缀词库和词格缓存一起清掉。
-    const bool series_only = sentence_association_.differs_only_in_effect_tier_model(options);
-    sentence_association_ = options;
-    // 模型路径随开关一起变更时才重新解析：进程内按路径共享（shared_gram_db），
-    // 重复解析只是查一次表，路径无效时拿到 valid()==false 的实例，词格静默降级。
-    // 路径是宿主下发的 UTF-8，必须显式按 UTF-8 转，隐式转换走 ANSI 代码页。
-    collocation_db_ =
-        sentence_association_.collocation_model.empty()
-            ? nullptr
-            : gram::shared_gram_db(metasequoia::path_from_utf8(sentence_association_.collocation_model.c_str()));
-    // 高精度档模型的路径同样随选项下发（模型按需下载，不在资源目录）。重建句柄只是丢掉
-    // 已解析的指针，模型本身由 shared_sentence_model 按路径持有，重排线程手里的指针不失效。
-    neural_desktop_model_ = neural::LazySentenceModel(sentence_association_.neural_desktop_model);
-    // 词格语言模型同理：用户下载的 sc.lm 路径随选项下发，空则回到资源目录那份。模型由
-    // shared_language_model 按路径永久持有，换指针不会让别处手里的旧指针失效。
-    language_model_ =
-        &ngram::shared_language_model(sentence_association_.language_model.empty()
-                                          ? paths_.resource(metasequoia::assets::language_model)
-                                          : metasequoia::path_from_utf8(sentence_association_.language_model.c_str()));
-    // 开关变了，之前缓存的候选列表按旧开关算出，必须清掉，否则打开/关闭后要到缓存过期
-    // 才见效。整句候选都进这几个缓存，见 query_series / query_single_path。
-    if (series_only)
-    {
-        reset_sentence_cache();
-    }
-    else
-    {
-        reset_cache();
-    }
-}
-
-void QuanpinDictionary::set_rescoring_context(const std::string &context)
-{
-    if (rescoring_context_ == context)
-    {
-        return;
-    }
-    rescoring_context_ = context;
-    // 上文变了，缓存里的顺序是按旧上文重排出来的，同 set_sentence_association。
-    // 上文只经神经重排进入候选；没有生效的神经模型时缓存与上文无关，不清。
-    // 每次上屏都会换上文，无条件清会让下一个词的前几键都变成冷查询。之后
-    // 打开神经重排会经 set_sentence_association 清缓存，不会沿用旧结果。
-    const bool rescoring_active =
-        ((sentence_association_.neural_keyboard || sentence_association_.context_candidate_rerank) &&
-         neural_keyboard_model_.get() != nullptr) ||
-        (sentence_association_.neural_desktop && neural_desktop_model_.get() != nullptr);
-    if (rescoring_active)
-    {
-        reset_sentence_cache();
-    }
 }
 
 void QuanpinDictionary::reset_cache_if_database_changed()
@@ -2955,39 +2352,9 @@ std::vector<WordItem> QuanpinDictionary::query(const std::string &raw_input, con
         const auto segments = resolve_segments(raw_input, segmentation, correction_aliases_enabled_);
         const std::string code = segmentation.empty() ? quanpin::join_segments(segments) : segmentation;
         insert_latin_words(result, raw_input, code);
-        // 放在最后：首选要是这次查询最终的首选（模糊音合并、字母词插入都可能换掉它）。
-        if (prefix_completion_.enabled)
-            quanpin::insert_prefix_completion(result, code, prefix_completion_, db_, statement_cache_,
-                                              prefix_completion_cache_, prefix_completion_scorers());
     }
     current_candidate_list_ = result;
     return result;
-}
-
-void QuanpinDictionary::set_prefix_completion(const metasequoia::PrefixCompletionOptions &options)
-{
-    if (options.collocation_model != prefix_completion_.collocation_model)
-    {
-        prefix_completion_gram_ =
-            options.collocation_model.empty()
-                ? nullptr
-                : gram::shared_gram_db(metasequoia::path_from_utf8(options.collocation_model.c_str()));
-        prefix_completion_cache_.clear();
-    }
-    prefix_completion_ = options;
-}
-
-quanpin::PrefixCompletionScorers QuanpinDictionary::prefix_completion_scorers()
-{
-    quanpin::PrefixCompletionScorers scorers;
-    scorers.collocation =
-        prefix_completion_gram_ && prefix_completion_gram_->valid() ? prefix_completion_gram_.get() : nullptr;
-    scorers.grammar = sentence_association_.collocation_grammar;
-    scorers.language_model = language_model_;
-    // 神经模型只在前两个都没有时才取：取一次就要把 25 MB 的权重载进来。
-    if (scorers.collocation == nullptr && (language_model_ == nullptr || !language_model_->valid()))
-        scorers.neural = neural_keyboard_model_.get();
-    return scorers;
 }
 
 std::shared_ptr<const quanpin::LatinWords> QuanpinDictionary::latin_words()

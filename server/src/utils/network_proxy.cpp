@@ -4,15 +4,13 @@
 
 #include <cwctype>
 
+
 #pragma comment(lib, "winhttp.lib")
 
 namespace NetworkProxy
 {
 namespace
 {
-
-// 本机地址永远直连：自建的大模型服务常跑在 localhost，让它们绕回代理只会失败。
-constexpr char kCurlNoProxy[] = "localhost,127.0.0.1,::1";
 
 std::string Narrow(const std::wstring &wide)
 {
@@ -42,25 +40,6 @@ std::wstring Widen(const std::string &narrow)
 std::string CustomServer(const NetworkProxyConfig &config)
 {
     return config.mode == "custom" ? config.server : std::string();
-}
-
-// 当前用户的静态系统代理（Internet 选项 → 手动设置代理）。PAC 与自动检测不在这里解析：
-// libcurl 没有 PAC 引擎，WinHTTP 一侧由 AUTOMATIC_PROXY 自己处理。
-std::string SystemStaticProxy()
-{
-    WINHTTP_CURRENT_USER_IE_PROXY_CONFIG ie{};
-    if (!WinHttpGetIEProxyConfigForCurrentUser(&ie))
-        return {};
-    std::string proxy;
-    if (ie.lpszProxy != nullptr)
-        proxy = PickHttpsProxyFromWindowsList(ie.lpszProxy);
-    if (ie.lpszProxy != nullptr)
-        GlobalFree(ie.lpszProxy);
-    if (ie.lpszProxyBypass != nullptr)
-        GlobalFree(ie.lpszProxyBypass);
-    if (ie.lpszAutoConfigUrl != nullptr)
-        GlobalFree(ie.lpszAutoConfigUrl);
-    return proxy;
 }
 
 } // namespace
@@ -116,28 +95,5 @@ HINTERNET OpenWinHttpSession(const wchar_t *user_agent)
                        0);
 }
 
-void ApplyToCurl(CURL *curl)
-{
-    if (curl == nullptr)
-        return;
-    // Schannel fails the whole TLS handshake when a CRL/OCSP endpoint is offline. Keep certificate
-    // and hostname verification, but tolerate an unavailable revocation source (#1475).
-    curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_REVOKE_BEST_EFFORT);
-    const NetworkProxyConfig config = GetConfiguredNetworkProxy();
-    std::string server = CustomServer(config);
-    if (server.empty() && config.mode == "none")
-    {
-        // 空串是 libcurl 约定的「显式不用代理」，连 HTTPS_PROXY 等环境变量一并屏蔽。
-        curl_easy_setopt(curl, CURLOPT_PROXY, "");
-        return;
-    }
-    if (server.empty())
-        server = SystemStaticProxy();
-    if (server.empty())
-        return; // 系统没设静态代理：保持 libcurl 默认（直连，或沿用环境变量）。
-    const std::string url = "http://" + server;
-    curl_easy_setopt(curl, CURLOPT_PROXY, url.c_str());
-    curl_easy_setopt(curl, CURLOPT_NOPROXY, kCurlNoProxy);
-}
 
 } // namespace NetworkProxy

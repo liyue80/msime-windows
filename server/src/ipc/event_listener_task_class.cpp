@@ -50,13 +50,6 @@ TaskClass ClassifyTask(TaskType type)
     case TaskType::ToolbarLanguageToggle:
         return TaskClass::UserAction;
 
-    // 后台算完的富化结果：晚一轮就可能随下一次按键失效，但绝不能挡住下一次按键。
-    case TaskType::ApplyCloudCandidate:
-    case TaskType::ApplyAiCandidate:
-    case TaskType::ApplyRescoredOrder:
-    case TaskType::RefreshWithEnrichment:
-        return TaskClass::Enrichment;
-
     // 没有人在等结果，但丢不得、也不能无限期拖着的事。
     case TaskType::StoreUserPhrase:
     case TaskType::ApplyCandidatePageSize:
@@ -76,8 +69,6 @@ const wchar_t *TaskClassName(TaskClass type)
         return L"foreground";
     case TaskClass::UserAction:
         return L"user-action";
-    case TaskClass::Enrichment:
-        return L"enrichment";
     case TaskClass::Maintenance:
         return L"maintenance";
     }
@@ -93,7 +84,6 @@ TaskClass NextTaskClass(const std::array<TaskClassHead, kTaskClassCount> &heads)
 {
     const TaskClassHead &foreground = heads[TaskClassIndex(TaskClass::Foreground)];
     const TaskClassHead &user_action = heads[TaskClassIndex(TaskClass::UserAction)];
-    const TaskClassHead &enrichment = heads[TaskClassIndex(TaskClass::Enrichment)];
     const TaskClassHead &maintenance = heads[TaskClassIndex(TaskClass::Maintenance)];
 
     // Keep user actions ahead of later foreground work.
@@ -106,12 +96,6 @@ TaskClass NextTaskClass(const std::array<TaskClassHead, kTaskClassCount> &heads)
     if (user_action.has_task)
         return TaskClass::UserAction;
 
-    // 维护任务等满上限就放行。否则用户不停打字时富化队列始终非空，它永远轮不到。
-    // 放行只越过 Enrichment：用户可见的那两类已经在上面判过了。
-    if (maintenance.has_task && (!enrichment.has_task || maintenance.wait_ms > kMaintenanceMaxWaitMs))
-        return TaskClass::Maintenance;
-    if (enrichment.has_task)
-        return TaskClass::Enrichment;
     if (maintenance.has_task)
         return TaskClass::Maintenance;
 

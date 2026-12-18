@@ -402,7 +402,7 @@ const std::vector<std::string> *ToolbarButtonStates(const std::string &key);
 // 指定主题下实际要画的面板图：浅色主题优先 light_source，没写就用 source。
 const std::string &BorderImageSource(const BorderImage &borderImage, bool light);
 
-// 内置皮肤的 ID，按设置页的展示顺序。每个都有 skins/default/<id>/skin.toml 出厂清单。
+// 内置皮肤 ID；当前产品只使用 fluent。
 const std::vector<std::string> &BuiltInIds();
 bool IsBuiltIn(const std::string &id);
 // 官方贴图皮肤：本身是 skins\<id> 下的外部皮肤包，随安装包装到数据目录、照外部皮肤加载和渲染，
@@ -437,7 +437,7 @@ bool ResolveExpandPanel(const std::filesystem::path &skinsRoot, const std::strin
 bool HasFactoryLook(const std::string &id);
 // 编进程序的出厂清单解析出的外观（候选配色、版式、工具栏）。没有出厂清单的 id 用 fluent 的。
 const Package &FactoryLook(const std::string &id);
-// 实际生效的内置外观：出厂外观上叠加数据目录 skins/default/<id>/skin.toml 里写了的键；
+// 固定使用编进程序的内置 Fluent 外观。
 // 那份清单缺失或读不出来时就是出厂外观。没有出厂清单的 id 用 fluent 的。
 Package ResolveBuiltInLook(const std::filesystem::path &skinsRoot, const std::string &id);
 // 内置皮肤的名称与说明（设置页用）：数据目录里的清单写了就用它的，否则用出厂清单的。

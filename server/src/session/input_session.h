@@ -11,7 +11,6 @@ class IInputSession
   public:
     using WordItem = ::WordItem;
     using SelectionTransition = metasequoia::InputSession::SelectionTransition;
-    using CloudQueryState = metasequoia::InputSession::CloudQueryState;
     using CreatingWordProgress = metasequoia::InputSession::CreatingWordProgress;
 
     virtual ~IInputSession() = default;
@@ -24,7 +23,6 @@ class IInputSession
 
     virtual void reset_state() = 0;
     virtual void reset_cache() = 0;
-    virtual void reset_sentence_cache() = 0;
 
     virtual const std::vector<WordItem> &get_candidates() const = 0;
     virtual bool can_expand_initial_candidates() const = 0;
@@ -44,7 +42,6 @@ class IInputSession
     virtual bool is_all_complete_pure_pinyin() const = 0;
     virtual bool reads_as_pinyin() const = 0;
 
-    virtual void set_rescoring_context(std::string) {}
     virtual void set_pinyin_sequence(const std::string &pinyin_sequence) = 0;
     virtual void set_pinyin_sequence_with_cases(const std::string &pinyin_sequence) = 0;
 
@@ -61,10 +58,6 @@ class IInputSession
     virtual SelectionTransition advance_composition_after_selection(const std::string &selected_pinyin,
                                                                     const std::string &selected_word,
                                                                     const std::string &selected_canonical_pinyin) = 0;
-    virtual CloudQueryState get_cloud_query_state() const = 0;
-    virtual std::optional<metasequoia::OnlineQuery> online_query() const = 0;
-    virtual bool apply_online_candidate(const metasequoia::OnlineQuery &query, std::string candidate,
-                                        CandidateSource source) = 0;
     virtual CreatingWordProgress update_creating_word_progress(
         const std::string &current_pinyin, const std::string &current_word, const std::string &selected_word,
         const SelectionTransition &selection_transition) const = 0;

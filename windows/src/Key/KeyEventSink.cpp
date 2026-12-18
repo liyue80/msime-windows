@@ -8,8 +8,6 @@
 #include "KeyRepeatGuard.h"
 #include "CapsLockInputPolicy.h"
 #include "PinyinCommitShortcutPolicy.h"
-#include "stats_collector.h"
-#include "stats_passthrough.h"
 #include "CaretAnchorPolicy.h"
 #include "Compartment.h"
 #include "MetasequoiaIMEBaseStructure.h"
@@ -76,107 +74,6 @@ bool ResolveKeyCaretAnchor(CMetasequoiaIME *textService, ITfContext *context, Tf
         context->RequestEditSession(clientId, session, TF_ES_SYNC | TF_ES_READ, &sessionResult);
     session->Release();
     return SUCCEEDED(requestResult) && SUCCEEDED(sessionResult) && resolved;
-}
-
-// GUID_PROP_INPUTSCOPE from InputScope.h, spelled out: the header only declares
-// it, and nothing in this DLL defines INITGUID for it.
-constexpr GUID kGuidPropInputScope = {0x1713dd5a, 0x68e7, 0x4a5b, {0x9a, 0xf6, 0x59, 0x2a, 0x59, 0x5c, 0x77, 0x8d}};
-
-bool IsSensitiveInputScope(InputScope scope)
-{
-    switch (scope)
-    {
-    case IS_PASSWORD:
-    case IS_NUMERIC_PASSWORD:
-    case IS_NUMERIC_PIN:
-    case IS_ALPHANUMERIC_PIN:
-    case IS_ALPHANUMERIC_PIN_SET:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// Reads the input scope the host declared at the selection. Hosts that expose
-// none (most Win32 controls) read as not sensitive.
-bool SelectionHasSensitiveInputScope(_In_ ITfContext *context, TfEditCookie ec)
-{
-    ITfProperty *property = nullptr;
-    if (FAILED(context->GetProperty(kGuidPropInputScope, &property)) || property == nullptr)
-    {
-        return false;
-    }
-    bool sensitive = false;
-    TF_SELECTION selection{};
-    ULONG fetched = 0;
-    if (SUCCEEDED(context->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) && fetched == 1 &&
-        selection.range)
-    {
-        VARIANT value;
-        VariantInit(&value);
-        if (SUCCEEDED(property->GetValue(ec, selection.range, &value)) && value.vt == VT_UNKNOWN && value.punkVal)
-        {
-            ITfInputScope *inputScope = nullptr;
-            if (SUCCEEDED(
-                    value.punkVal->QueryInterface(__uuidof(ITfInputScope), reinterpret_cast<void **>(&inputScope))) &&
-                inputScope)
-            {
-                InputScope *scopes = nullptr;
-                UINT count = 0;
-                if (SUCCEEDED(inputScope->GetInputScopes(&scopes, &count)) && scopes)
-                {
-                    for (UINT i = 0; i < count && !sensitive; ++i)
-                    {
-                        sensitive = IsSensitiveInputScope(scopes[i]);
-                    }
-                    CoTaskMemFree(scopes);
-                }
-                inputScope->Release();
-            }
-        }
-        VariantClear(&value);
-    }
-    if (selection.range)
-    {
-        selection.range->Release();
-    }
-    property->Release();
-    return sensitive;
-}
-
-class CSensitiveFieldEditSession : public CEditSessionBase
-{
-  public:
-    CSensitiveFieldEditSession(CMetasequoiaIME *textService, ITfContext *context, bool *sensitive)
-        : CEditSessionBase(textService, context), sensitive_(sensitive)
-    {
-    }
-
-    STDMETHODIMP DoEditSession(TfEditCookie ec) override
-    {
-        *sensitive_ = SelectionHasSensitiveInputScope(_pContext, ec);
-        return S_OK;
-    }
-
-  private:
-    bool *sensitive_;
-};
-
-// A host that refuses the synchronous read session is treated as an ordinary
-// field: failing closed there would silently turn the AI assistant off.
-bool ResolveSensitiveInputField(CMetasequoiaIME *textService, ITfContext *context, TfClientId clientId)
-{
-    if (!context)
-        return false;
-    bool sensitive = false;
-    auto *session = new (std::nothrow) CSensitiveFieldEditSession(textService, context, &sensitive);
-    if (!session)
-        return false;
-    HRESULT sessionResult = E_FAIL;
-    const HRESULT requestResult =
-        context->RequestEditSession(clientId, session, TF_ES_SYNC | TF_ES_READ, &sessionResult);
-    session->Release();
-    return SUCCEEDED(requestResult) && SUCCEEDED(sessionResult) && sensitive;
 }
 
 void ApplyVimModeEscape(CCompositionProcessorEngine *engine, ITfThreadMgr *threadMgr, TfClientId clientId, WPARAM key,
@@ -750,76 +647,6 @@ STDAPI CMetasequoiaIME::OnSetFocus(BOOL fForeground)
 
 //+---------------------------------------------------------------------------
 //
-// _NotePassthroughStatistics
-//
-// Counts one printable character that this tip hands back to the application.
-// The three composition commit exits never see these keys -- the host inserts
-// them -- so this is the only capture point for half-width digits, the symbols
-// outside the punctuation table and English-mode letters (stats_passthrough.h).
-// Observation only: the eaten result, the deferred queue and the edit path stay
-// untouched, and every failure mode is a dropped count.
-//----------------------------------------------------------------------------
-
-void CMetasequoiaIME::_NotePassthroughStatistics(UINT virtualKey, WCHAR wch, bool keyboardKnownEnabled)
-{
-    if (!Global::StatisticsEnabled.load(std::memory_order_relaxed))
-    {
-        // With the switch off nothing is classified and no frame is written;
-        // the de-duplication marker is left alone because nothing was counted.
-        return;
-    }
-
-    const LONG messageTime = GetMessageTime();
-    if (virtualKey != 0 && virtualKey == _passthroughStatsVirtualKey && messageTime == _passthroughStatsMessageTime)
-    {
-        // The system can query the same key event more than once (a host may
-        // also call the keystroke manager directly); only the first pass counts.
-        // The marker is consumed here: the probes for one event arrive back to
-        // back, so anything later is a genuine second press that GetMessageTime
-        // cannot separate from the first one inside the same tick.
-        _passthroughStatsVirtualKey = 0;
-        return;
-    }
-
-    if (wch == L'\0')
-    {
-        // The keyboard-closed early return in _IsKeyEaten leaves its out-char
-        // blank even though the key reaches the application; widen it from the
-        // layout here. Keys that genuinely produce no character keep the zero
-        // and are dropped by the printable check below.
-        wch = ConvertVKey(virtualKey);
-    }
-
-    // The same physical-state read _IsKeyEaten uses for application-owned
-    // combinations. Shift deliberately does not participate: it is what makes
-    // uppercase letters and the shifted symbol row their own characters.
-    const UINT modifiers = CaptureIpcModifiers();
-    const bool ctrlDown = (modifiers & 0b00000010u) != 0;
-    const bool altDown = (modifiers & 0b00000100u) != 0;
-    const bool winDown = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
-
-    // A non-zero out-char from _IsKeyEaten passed that function's own
-    // keyboard-disabled check, so the compartment query is only needed when the
-    // caller could not prove the keyboard was live. _ClassifyDeferredKeyDown
-    // fills its out-char before that check, so its two callers never set
-    // keyboardKnownEnabled. Self-generated SendInput never reaches here:
-    // OnTestKeyDown rejects it up front, and eaten is false by construction
-    // because this only runs on the uneaten exits.
-    const bool keyboardDisabled = !keyboardKnownEnabled && _IsKeyboardDisabled() != FALSE;
-    const bool counted = MsimeStats::ShouldCountPassthroughChar(wch, /*eaten=*/false, /*selfGenerated=*/false,
-                                                                keyboardDisabled, ctrlDown, altDown, winDown);
-    if (!counted)
-    {
-        return;
-    }
-
-    _passthroughStatsVirtualKey = virtualKey;
-    _passthroughStatsMessageTime = messageTime;
-    MsimeStats::QueueStatisticsEvent(MsimeStats::ClassifyText(&wch, 1));
-}
-
-//+---------------------------------------------------------------------------
-//
 // ITfKeyEventSink::OnTestKeyDown
 //
 // Called by the system to query this service wants a potential keystroke.
@@ -897,9 +724,6 @@ STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARA
             deferredWch = ConvertVKey(static_cast<UINT>(wParam));
             deferredCode = VKeyFromVKPacketAndWchar(static_cast<UINT>(wParam), deferredWch);
             _NoteKeyForSmartPunctuation(deferredCode, deferredWch, false, FUNCTION_NONE);
-            // _ClassifyDeferredKeyDown is not reached on this exit and ConvertVKey
-            // fills the char without checking the keyboard state.
-            _NotePassthroughStatistics(static_cast<UINT>(wParam), deferredWch, false);
             *pIsEaten = FALSE;
             return S_OK;
         }
@@ -931,13 +755,6 @@ STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARA
         // Classify always fills code/wch before failing. Track rejection even
         // when the key is handed back to the app (typical for VK_BACK).
         _NoteKeyForSmartPunctuation(deferredCode, deferredWch, *pIsEaten ? true : false, deferredState.Function);
-        if (!*pIsEaten)
-        {
-            // The deferred classifier fills its out-char before its own
-            // keyboard-disabled check, and not every exit runs that check, so
-            // the char proves nothing about the keyboard state.
-            _NotePassthroughStatistics(static_cast<UINT>(wParam), deferredWch, false);
-        }
         return S_OK;
     }
 
@@ -958,12 +775,6 @@ STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARA
     // rejection state is tracked here rather than in the eaten-key path.
     _NoteKeyForSmartPunctuation(code, wch, *pIsEaten ? true : false, KeystrokeState.Function);
 
-    if (!*pIsEaten)
-    {
-        // A half-width digit or a symbol outside the tables lands here: the tip
-        // let it through, so the host will insert it outside every commit exit.
-        _NotePassthroughStatistics(static_cast<UINT>(wParam), wch, wch != L'\0');
-    }
 
     DebugTsfIssue47(L"test-keydown-classified", FANY_IME_NO_REQUEST_ID, code, wch, KeystrokeState.Category,
                     KeystrokeState.Function, *pIsEaten ? 1 : 0, _IsComposing(),
@@ -1330,17 +1141,6 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                 KeystrokeState.Function =
                     KeystrokeState.Function == FUNCTION_MOVE_LEFT_CANDIDATE ? FUNCTION_MOVE_LEFT : FUNCTION_MOVE_RIGHT;
             }
-        }
-        // Password fields keep their text away from the AI assistant. The field
-        // is read only while the assistant uploads context, and only on the key
-        // that starts a composition; the answer holds until the next one.
-        if (!Global::AiContextUploadEnabled.load(std::memory_order_relaxed))
-        {
-            Global::SensitiveInputField = false;
-        }
-        else if (!_IsComposing())
-        {
-            Global::SensitiveInputField = ResolveSensitiveInputField(this, pContext, _tfClientId);
         }
 
         // The character-set shortcut carries the caret anchor for its badge.

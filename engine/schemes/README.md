@@ -9,4 +9,4 @@
 - 应用自动纠错、模糊拼音和简拼展开选项；
 - 提供候选查询所需的用户词库上下文。
 
-候选查询、整句排序和用户词库学习由 `quanpin/`、`core/` 与 `user_dictionary/` 共同完成。
+候选查询和用户词库学习由 `quanpin/`、`core/` 与 `user_dictionary/` 共同完成。

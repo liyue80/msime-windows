@@ -544,17 +544,9 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
     const CandidateSkinLayers::CandidateLayout skinLayout = horizontalLayout
                                                                 ? CandidateSkinLayers::CandidateLayout::Horizontal
                                                                 : CandidateSkinLayers::CandidateLayout::Vertical;
-    // 外部皮肤用声明支持当前布局与主题的那一份；不支持或读不出来就回退 fluent。
     std::optional<CandidateSkinCatalog::Package> package;
-    if (!CandidateSkinCatalog::IsBuiltIn(skinId))
-    {
-        package = CandidateSkinCatalog::LoadSupported(skinsRoot, skinId, horizontalLayout ? "horizontal" : "vertical",
-                                                      candLight ? "light" : "dark");
-    }
-    const CandidateSkinCatalog::Package *packagePtr = package ? &*package : nullptr;
-    // 自定义包的外观取自它的 base 皮肤；随后由包覆盖自己写了的键。
-    const std::string baseSkin =
-        package ? package->base : (CandidateSkinCatalog::IsBuiltIn(skinId) ? skinId : std::string("fluent"));
+    const CandidateSkinCatalog::Package *packagePtr = nullptr;
+    const std::string baseSkin = "fluent";
     // 翻页箭头与卷轴展开改变的是场景结构（竖排多一行、横排多一列或一块展开区），开关或排列方式变了就整棵重建，
     // 再往下套用配色与尺寸。卷轴展开只做横排；开了它就不再放翻页箭头。
     const bool expandPanel =
@@ -570,8 +562,8 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
         settings.fitContent || CandidateSkinCatalog::ResolveFitContent(skinsRoot, skinId, packagePtr, horizontalLayout);
     result.fitContent = fitContent;
     const float fontSize = settings.fontSize;
-    // 基底的外观来自它的皮肤清单（出厂清单叠上数据目录里那份），外部皮肤再覆盖自己写了的键。
-    const CandidateSkinCatalog::Package baseLook = CandidateSkinCatalog::ResolveBuiltInLook(skinsRoot, baseSkin);
+    // 固定使用内置 Fluent 外观。
+    const CandidateSkinCatalog::Package baseLook = CandidateSkinCatalog::FactoryLook(baseSkin);
     result.expandRows = package && package->expandRows
                             ? *package->expandRows
                             : baseLook.expandRows.value_or(CandidateSkinCatalog::kDefaultExpandRows);

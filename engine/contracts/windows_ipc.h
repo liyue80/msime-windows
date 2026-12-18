@@ -29,15 +29,6 @@ inline const wchar_t *FANY_IME_VOICE_CONTROL_NAMED_PIPE = L"\\\\.\\pipe\\FanyIme
 inline constexpr uint32_t FANY_IME_TSF_DIAGNOSTIC_MAGIC = 0x474F4C54; // "TLOG"
 inline constexpr uint32_t FANY_IME_TSF_DIAGNOSTIC_VERSION = 1;
 inline constexpr size_t FANY_IME_TSF_DIAGNOSTIC_MAX_FRAME_BYTES = 16 * 1024;
-// Optional local statistics channel: the TSF DLL is the client and the Server's
-// statistics pipe listener is the server. Named pipes live in the machine-global
-// namespace, so the pipe name must carry a session suffix (fast user switching
-// and RDP sessions could otherwise collide); both sides append the decimal
-// ProcessIdToSessionId(GetCurrentProcessId()) result.
-inline const wchar_t *FANY_IME_STATS_PIPE_NAME_PREFIX = L"\\\\.\\pipe\\FanyImeStatsNamedPipe-";
-inline constexpr uint32_t FANY_IME_STATS_MAGIC = 0x54415453; // "STAT"
-inline constexpr uint32_t FANY_IME_STATS_VERSION = 1;
-inline constexpr size_t FANY_IME_STATS_MAX_FRAME_BYTES = 16 * 1024;
 inline constexpr uint64_t FANY_IME_UNSOLICITED_REQUEST_ID = 0;
 inline constexpr uint64_t FANY_IME_NO_REQUEST_ID = UINT64_MAX;
 
@@ -160,12 +151,6 @@ namespace FanyImePipeFlags
 constexpr std::uint32_t UiLess = 0x80000000u;
 constexpr std::uint32_t ImeSwitchCapsSnapshotPresent = 0x40000000u;
 constexpr std::uint32_t ImeSwitchCapsSnapshotEnabled = 0x20000000u;
-// KeyEvent only: the focused field declares a password or PIN input scope. The
-// DLL checks only while the Server reports AiContextUploadChanged "1"; the Server
-// then sends no AI request and keeps the committed text out of the AI context.
-// The Server strips it before any key-modifier policy runs; old Servers never
-// receive it because the DLL only sets it after the new opcode turned it on.
-constexpr std::uint32_t SensitiveField = 0x02000000u;
 // KeyEvent only, plain Left / Right while candidates are shown: the DLL asks the Server to decide between moving
 // the candidate highlight and moving the composition caret (horizontal candidate window, see
 // HorizontalArrowSelectionChanged). The Server answers a highlight move with MoveSelectionPrevious / MoveSelectionNext
@@ -261,40 +246,6 @@ struct FanyImeTsfDiagnosticBatchHeader
     uint32_t source_process_id = 0;
 };
 
-// Statistics frames never carry text. The TSF DLL classifies committed text
-// inside its own process and the pipe only sees per-class counts; local-day
-// bucketing, active-time and every aggregate live in the stats tool. A frame is
-// header + event_count * sizeof(FanyImeStatsEvent), written in one WriteFile.
-// dropped_count covers the events lost since the previous frame (queue overflow
-// plus failed sends). The tool drops any frame whose magic, version or sizes do
-// not match instead of parsing it.
-struct FanyImeStatsBatchHeader
-{
-    uint32_t magic = FANY_IME_STATS_MAGIC;
-    uint32_t version = FANY_IME_STATS_VERSION;
-    uint32_t header_size = 28;
-    uint32_t payload_bytes = 0;
-    uint32_t event_count = 0;
-    uint32_t dropped_count = 0;
-    uint32_t source_process_id = 0;
-};
-
-// One committed-text event: when it committed and how many user-perceived
-// characters of each class it contained (a UTF-16 surrogate pair counts once).
-struct FanyImeStatsEvent
-{
-    uint64_t timestamp_utc_ft = 0; // raw GetSystemTimeAsFileTime value, UTC 100 ns
-    uint16_t cjk = 0;
-    uint16_t latin = 0;
-    uint16_t digit = 0;
-    uint16_t punct = 0;
-    uint16_t other = 0;
-    // The struct is 24 bytes on the wire; naming the tail keeps the compiler
-    // from shipping indeterminate stack bytes across the process boundary and
-    // reserves the space for a later versioned field. Always written as zero.
-    uint16_t reserved[3] = {0, 0, 0};
-};
-
 static_assert(sizeof(FanyImeWireChar) == 2, "The IPC ABI requires 16-bit FanyImeWireChar.");
 static_assert(offsetof(FanyImeNamedpipeData, client_id) == 8);
 static_assert(offsetof(FanyImeNamedpipeData, request_id) == 16);
@@ -307,23 +258,6 @@ static_assert(sizeof(FanyImeNamedpipeDataToTsf) == 416);
 static_assert(sizeof(FanyImePipeHello) == 16);
 static_assert(sizeof(FanyImeNamedpipeDataToTsfWorkerThread) == 404);
 static_assert(sizeof(FanyImeTsfDiagnosticBatchHeader) == 28);
-static_assert(sizeof(FanyImeStatsBatchHeader) == 28);
-static_assert(offsetof(FanyImeStatsBatchHeader, magic) == 0);
-static_assert(offsetof(FanyImeStatsBatchHeader, version) == 4);
-static_assert(offsetof(FanyImeStatsBatchHeader, header_size) == 8);
-static_assert(offsetof(FanyImeStatsBatchHeader, payload_bytes) == 12);
-static_assert(offsetof(FanyImeStatsBatchHeader, event_count) == 16);
-static_assert(offsetof(FanyImeStatsBatchHeader, dropped_count) == 20);
-static_assert(offsetof(FanyImeStatsBatchHeader, source_process_id) == 24);
-static_assert(sizeof(FanyImeStatsEvent) == 24);
-static_assert(offsetof(FanyImeStatsEvent, timestamp_utc_ft) == 0);
-static_assert(offsetof(FanyImeStatsEvent, cjk) == 8);
-static_assert(offsetof(FanyImeStatsEvent, latin) == 10);
-static_assert(offsetof(FanyImeStatsEvent, digit) == 12);
-static_assert(offsetof(FanyImeStatsEvent, punct) == 14);
-static_assert(offsetof(FanyImeStatsEvent, other) == 16);
-static_assert(offsetof(FanyImeStatsEvent, reserved) == 18);
-
 namespace FanyImeReplyType
 {
 constexpr std::uint32_t Normal = 0;
@@ -416,15 +350,7 @@ constexpr std::uint32_t SmartPunctuationSpaceConvertChanged = 22;
 constexpr std::uint32_t SmartPunctuationDirectDigitChanged = 24;
 // Direct ASCII punctuation output for ',' '.' ':' after ASCII letters. Payload "0"/"1".
 constexpr std::uint32_t SmartPunctuationDirectLetterChanged = 25;
-// Local input statistics master switch. Payload "0"/"1". With it off the DLL
-// classifies nothing, queues nothing and never opens the statistics pipe, so
-// the opt-out costs the input path exactly one relaxed atomic load.
-constexpr std::uint32_t StatisticsEnabledChanged = 26;
-// Whether the AI assistant uploads the committed-text context. Payload "0"/"1". Only while it is "1" does the DLL
-// read the focused field's input scope and mark password fields with FanyImePipeFlags::SensitiveField, so with
-// the assistant off the key path does no extra TSF work.
-constexpr std::uint32_t AiContextUploadChanged = 34;
-// UI-less hosts only: the Server replaced the candidate page outside a key reply (cloud/AI suggestion, reranking).
+// UI-less hosts only: the Server replaced the candidate page outside a key reply.
 // Payload has the UiLessComposition shape "<preedit>\t<page>\t<selection>\t<generation>" with an
 // empty preedit; see FanyImeUiLessPage. Without it the host keeps drawing the page it read on the last key while
 // digits commit from the new one.

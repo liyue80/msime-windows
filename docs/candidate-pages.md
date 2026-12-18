@@ -7,7 +7,7 @@
 
 候选页曾经有两套真相：
 
-- worker 线程的 `Global::candidate_ui.items`：每次按键、异步混输、神经重排都会重建，并推进发布代次；
+- worker 线程的 `Global::candidate_ui.items`：每次按键和会话更新都会重建，并推进发布代次；
 - UI 线程实际画出的 `CandidatePageSnapshot`：用户看到、悬浮/点击/数字键选词所依据的那一页。
 
 发布、show/deferred、latch、选词分别读不同的一套，导致过：
@@ -70,12 +70,12 @@ public:
 
 1. **已渲染页是交互的唯一真相。** `Commit*` 只解析当前输入、`Painted` 回显过的页；`CandidateChoice` 自带页快照，上屏、调频、造词不得再读 worker 的最新 `items`。没有当前页可用时（首帧尚未画出或 UI-less 宿主）才用已发布页，避免丢键。
 2. **发布不可变、代次单调。** `Publish/Show/Update` 只发布不可变 `CandidatePage`。
-3. **异步结果到了就画。** 重排、云/AI 的 `Update` 不设合并窗口、不限每个 input 的帧数；要不要重画由调用方判断（内容没变的回包在调用方就返回，重查只在可见首屏变化时请求显示）。曾用 120ms 合并窗口加「每个 input 一帧 Fast、一帧 Late」压 `photon` 第二位的闪动（#1424），但那次闪动的根因是重建时丢了异步候选行。合并窗口给每次按键固定多出约 120ms，帧预算还会把同一输入里后到的真实变化挡掉：列表里有的候选屏上没有，翻页才出现。根因修好后去掉了这层。
+3. **后台更新到了就画。** `Update` 不设合并窗口、不限每个 input 的帧数；要不要重画由调用方判断（内容没变的回包在调用方就返回）。
 4. **首帧立即。** `Show` 先发布再请求显示。
 5. **latch 只冻结已渲染页。** `Gesture` 仅在 `generation == rendered_generation` 且页面可见时生效；生效后异步 `Update` 丢弃，直到新 input 的页发布或隐藏。
 6. **键盘选词有界等待，鼠标不等待。** `CommitSlot/Highlighted` 只在当前页尚未画出、窗口可见且非 UI-less 时最多等 80ms；等待前先请求一帧。超时仍提交已渲染页；没有可用的已渲染页时才提交已发布页。`CommitAt` 不等待。
 7. **隐藏清空可见真相。** `Hide` 清掉 published/rendered/latch；迟到结果不能复活候选窗。
-8. **UI-less 宿主画的是共享页。** 异步结果直接发布；选词直接解析已发布页。
+8. **UI-less 宿主画的是共享页。** 更新结果直接发布；选词直接解析已发布页。
 
 ## 依赖与适配器
 - `SurfacePort`：`publish(page)` 写共享内存和不可变快照，`request_show()/hide()` 发窗口消息，`visible()/uiless()` 读宿主状态。D2D presenter 继续从快照绘制；去重命中时也回显 `Painted`。

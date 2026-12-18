@@ -22,7 +22,7 @@ param(
     [switch]$IncludeSymbols,
 
     # Hotfix package: only TSF, Server and the settings window assets, like test-light.ps1. It carries no dictionaries,
-    # neural models or factory config template, so it is only valid on top of a full install whose
+    # factory config template, so it is only valid on top of a full install whose
     # data files still match this build.
     [switch]$Light,
 
@@ -248,14 +248,12 @@ try {
 
     # 完整包的数据输入和 Invoke-LocalTest.ps1 一样准备：词库从本仓同级的 msime-dictionary 构建，
     # 不下载 Release；源数据提交和构建脚本都没变、工作区干净时直接跳过。不跑这一步，
-    # Prepare-PackageFiles 只会原样拿 MetasequoiaImeDict\out\ 里上次留下的东西。词格语言模型 sc.lm
-    # 不随包发布（设置页按需下载），这里不生成它。
+    # Prepare-PackageFiles 只会原样拿 MetasequoiaImeDict\out\ 里上次留下的东西。
     if (-not $Light) {
         python -m pip install -q pypinyin
         if ($LASTEXITCODE -ne 0) { throw "安装 pypinyin 依赖失败（$LASTEXITCODE）" }
         python (Join-Path $repoRoot 'scripts\build-dictionary.py') --if-stale
         if ($LASTEXITCODE -ne 0) { throw "从 msime-dictionary 构建词库失败（$LASTEXITCODE）" }
-        & (Join-Path $repoRoot 'scripts\download-neural-model.ps1')
     }
 
     & (Join-Path $PSScriptRoot 'Prepare-PackageFiles.ps1') `

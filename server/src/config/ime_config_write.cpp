@@ -38,12 +38,8 @@ bool WriteConfiguredValues(const std::vector<ConfigValueUpdate> &updates)
 
     for (const auto &update : updates)
     {
-        // 所有凭证写入都经过这里，在此统一加密，不必让每个 setter 各自记得。
-        const auto value = ProtectCredentialLiteral(update.key, update.value);
-        if (!value)
-            return false;
-        if (!ReplaceTomlValuePreservingFormatting(text, update.section, update.key, *value) &&
-            !InsertTomlValuePreservingFormatting(text, update.section, update.key, *value))
+        if (!ReplaceTomlValuePreservingFormatting(text, update.section, update.key, update.value) &&
+            !InsertTomlValuePreservingFormatting(text, update.section, update.key, update.value))
         {
             return false;
         }
@@ -149,10 +145,6 @@ void NotifyImeServerConfigChanged()
     NotifyImeServer(WM_APPLY_IME_CONFIG, L"ConfigChanged");
 }
 
-void NotifyImeServerCandidateSkinRefresh()
-{
-    NotifyImeServer(WM_APPLY_IME_CONFIG, L"CandidateSkinRefresh", 1);
-}
 
 bool NotifyImeServerRestart()
 {

@@ -14,7 +14,7 @@ CI 刻意构建到 `build-release` 而不是 `build`，为的就是让这条不�
 
 ## 测试跑在真实词库上，本地要先备好数据
 
-`tests/CMakeLists.txt` 构建 `MetasequoiaImeServerTests` 和 `test_original_input_candidate`，覆盖保留的输入策略、原样大写输入、配置默认值和统计候选来源判定。测试不依赖真实词库，普通构建后运行 `ctest` 即可。
+`tests/CMakeLists.txt` 构建 `MetasequoiaImeServerTests` 和 `test_original_input_candidate`，覆盖保留的输入策略、原样大写输入和配置默认值。测试不依赖真实词库，普通构建后运行 `ctest` 即可。
 
 IPC 线格式、opcode 和语音分帧的唯一实现位于 `../engine/contracts/`——引擎已内嵌进本仓，和 Server 在同一个提交里；本仓的 `src/ipc/ipc.h` 只保留连接状态和 Server API。不要重新复制协议定义。共享头的 ABI 断言随主工程编译，主连接必须通过 `NegotiateMainPipeClient` 后才能激活；旧 DLL 的未版本化 hello 仍兼容，版本化客户端会收到关联 request_id 的协议确认。
 

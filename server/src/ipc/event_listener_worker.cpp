@@ -12,7 +12,6 @@
 #include <utility>
 #include "ipc.h"
 #include "ipc/selection_replay_guard.h"
-#include "ipc/async_request_origin.h"
 #include "ipc/candidate_ui_owner.h"
 #include "ipc/input_key_policy.h"
 #include "defines/defines.h"
@@ -29,7 +28,6 @@
 #include "ipc/traditional_variant_choice_journal.h"
 #include "ipc/traditional_variant_expansion_policy.h"
 #include "window/window_hook.h"
-#include "session/input_cadence.h"
 #include "session/session_factory.h"
 #include "log/candidate_diag_log.h"
 #include "log/ftb_diag_log.h"
@@ -117,13 +115,6 @@ struct Task
     uint64_t activation_epoch = 0;
     std::chrono::steady_clock::time_point enqueued_at{};
     uint64_t enqueue_sequence = 0;
-    std::string cloud_candidate;
-    std::string cloud_pinyin;
-    uint64_t cloud_generation = 0;
-    std::string ai_candidate;
-    std::string ai_identity;
-    uint64_t ai_generation = 0;
-    std::optional<metasequoia::OnlineQuery> online_query;
     std::string session_pinyin;
     std::string session_word;
     bool session_pinyin_is_canonical = false;
@@ -155,11 +146,6 @@ std::array<std::queue<Task>, kTaskClassCount> taskQueues;
 std::mutex queueMutex;
 // The sequence preserves user action order across the two interactive queues.
 uint64_t lastTaskSequence = 0;
-// 队列里已经有一个还没开始跑的 ApplyRescoredOrder（受 queueMutex 保护）。它跑起来时会读所有模型
-// 已算完的结果，所以排队期间再完成的批次不必再各排一个，免得每批都在按键前面重查一次词格。
-bool rescoreApplyQueued = false;
-// 同理，停手重查最多排一个：排队期间再关一次闸不该叠出第二次全量重查（受 queueMutex 保护）。
-bool refreshEnrichmentQueued = false;
 
 // 调用方持 queueMutex。
 void PushTaskLocked(Task &&task)
@@ -209,65 +195,17 @@ Task TakeNextTaskLocked()
 
 void WorkerThread()
 {
-    // 输入节奏闸门只归这个线程：按键出队时刷新 deadline，停手到点后在同一条
-    // 条件变量上醒来，把效果档放回来并排一次重查。别的线程只通过 TypingInProgress
-    // 的原子量看见「正在打字」。放成循环外的局部量，闸门状态就不需要任何同步。
-    InputCadence cadence;
     while (pipe_running)
     {
         Task task;
-        // 闸门只服务效果档：效果档没开时连节奏状态都不维护，按键路径退回原来的
-        // 无限等待，一次超时唤醒都不多，单开速度档与两档全关的行为逐字节不变。
-        // 阈值是内部常数，不暴露配置：它不是可调参数，而是「打字」与「停下来看」的分界。
-        const int idle_gate_ms = GetConfiguredAssocSentenceNeuralDesktop() ? kNeuralDesktopIdleGateMs : 0;
         {
             std::unique_lock lock(queueMutex);
-            const auto has_work = [] { return AnyTaskQueuedLocked() || !pipe_running; };
-            // 效果档在运行中被关掉时，可能残留着上一次按键置起的打字状态；在这里收掉，
-            // 否则效果档会被一个不再刷新的 deadline 永远压着。
-            if (idle_gate_ms <= 0 && cadence.typing())
-            {
-                cadence.CloseGate();
-                SetTypingInProgress(false);
-            }
-            const auto wake_deadline = cadence.Deadline(idle_gate_ms);
-            if (wake_deadline == InputCadence::Clock::time_point{})
-            {
-                // 闸门关着（或不在打字）：保持原来的无限等待。
-                pipe_queueCv.wait(lock, has_work);
-            }
-            else
-            {
-                pipe_queueCv.wait_until(lock, wake_deadline, has_work);
-            }
+            pipe_queueCv.wait(lock, [] { return AnyTaskQueuedLocked() || !pipe_running; });
             if (!pipe_running)
                 break;
-            const auto now = InputCadence::Clock::now();
-            if (cadence.ShouldCloseGate(now, idle_gate_ms))
-            {
-                // 到点且没有新按键：这段连续打字结束。先关闸再排重查，保证
-                // recompute_candidates 里重新应用的配置看到的是 Idle。
-                cadence.CloseGate();
-                SetTypingInProgress(false);
-                // 排队期间又关了一次闸不该再叠一个：每次都会跑一遍全量重查。
-                if (!refreshEnrichmentQueued)
-                {
-                    refreshEnrichmentQueued = true;
-                    Task refresh;
-                    refresh.type = TaskType::RefreshWithEnrichment;
-                    PushTaskLocked(std::move(refresh));
-                }
-            }
-            // wait 与上面的超时分支都保证此刻队列非空；这里只是防御 TakeNextTaskLocked
-            // 的 front() 没有空检查，别在后续改动里把「到点但没排到重查」变成空队列取任务。
             if (!AnyTaskQueuedLocked())
                 continue;
             task = TakeNextTaskLocked();
-            // 出队即放行：之后完成的批次结果不一定被这次重查读到，得能再排一个。
-            if (task.type == TaskType::ApplyRescoredOrder)
-                rescoreApplyQueued = false;
-            if (task.type == TaskType::RefreshWithEnrichment)
-                refreshEnrichmentQueued = false;
         }
         LatchCandidateUiInteraction();
 
@@ -293,15 +231,6 @@ void WorkerThread()
                            static_cast<int>(task.type), task.client_id, task.activation_epoch,
                            GetActivePipeClient().epoch);
             continue;
-        }
-
-        if (task.type == TaskType::ImeKeyEvent)
-        {
-            // 只给真正会被受理的按键记账：被判 stale 丢弃的键（焦点/会话已经翻页）不该压住
-            // 效果档一次，也不该让它去排一次注定被跳过的重查。用入队时间而不是出队时间，
-            // worker 被别的任务拖住时闸门不会把「实际已经停手」的那段时间也算成打字。
-            cadence.NoteKey(task.enqueued_at, idle_gate_ms);
-            SetTypingInProgress(cadence.typing());
         }
 
         const bool candidateUiAction =
@@ -448,16 +377,6 @@ void WorkerThread()
             PostCaretStateBadge(
                 FanyImeUi::SingleStateBadge(FanyImeUi::CaretStateKind::Width, task.pipe_data.keycode != 0),
                 task.pipe_data.point[0], task.pipe_data.point[1]);
-            break;
-        }
-
-        case TaskType::ApplyCloudCandidate: {
-            ApplyCloudCandidate(task.cloud_candidate, task.cloud_pinyin, task.cloud_generation, task.online_query);
-            break;
-        }
-
-        case TaskType::ApplyAiCandidate: {
-            ApplyAiCandidate(task.ai_candidate, task.ai_identity, task.ai_generation, task.online_query);
             break;
         }
 
@@ -684,13 +603,6 @@ void WorkerThread()
             }
             if (item.source == CandidateSource::Generated || item.latin_word)
                 break;
-            // 长词前缀补全（#1343）的键比首选长：置顶会拿同页别的键的权重当阶梯，固定位置会把它钉在首选的
-            // 输入下面，下次首选换了它还占着那一格。删除照常，按它自己的完整读音删。
-            if (item.prefix_completion &&
-                (task.type == TaskType::UiPinCandidate || task.type == TaskType::UiFixCandidatePosition))
-            {
-                break;
-            }
 
             const auto ranking_keys = RankingKeysForCandidate(item);
             const FanyImeIpc::VariantChoiceScope variant_choice_scope = CurrentVariantChoiceScope(item);
@@ -874,53 +786,9 @@ void WorkerThread()
             RefreshCandidatePageUi(true);
             break;
         }
-
-        case TaskType::ApplyRescoredOrder: {
-            ApplyRescoredOrder();
-            break;
-        }
-
-        case TaskType::RefreshWithEnrichment: {
-            // 停手到点后的唯一一次重查：recompute_candidates 会重新执行 ApplyConfiguration，
-            // 此时 TypingInProgress 已清零，效果档按配置值放行，打字期间缺的整句候选才补得回来。
-            // 排队期间用户又开始了下一段打字：这次重查已经过期，跳过它，别让一次全量重查
-            // 落在一颗正在等的键上；下一键的 ApplyConfiguration 会重新压住效果档，不用收尾。
-            if (TypingInProgress())
-                break;
-            // 重查被跳过时效果档必须放回来，否则这条组合剩下的展开/翻页查询都按打字中的
-            // 配置走，停手后整句候选依然不出现。
-            const auto restore_effect_tier = [] {
-                if (g_inputSession)
-                    g_inputSession->refresh_configuration();
-            };
-            if (!g_inputSession)
-                break;
-            // 守卫和 ApplyRescoredOrder 一致：造词占着、用户已开始选词、候选页已经
-            // 不在了，都不该拿引擎结果去覆盖界面。非全拼方案没有可重排的拼音整句。
-            const bool pinyin_sentence_scheme = g_inputSession->current_scheme_type() == SchemeType::Quanpin;
-            if (!pinyin_sentence_scheme || !CanMergeAsyncCandidates() ||
-                GlobalIme::composition.creating_word.active || Global::candidate_ui.items.empty())
-            {
-                restore_effect_tier();
-                break;
-            }
-            const FanyImeIpc::CandidateUiOwner owner = SnapshotCandidateUiOwner();
-            if (!owner || !IsPipeActivationCurrent(owner.client_id, owner.activation_epoch))
-            {
-                restore_effect_tier();
-                break;
-            }
-            // Global::candidate_ui.items 是按键时那份副本，重查后必须重新组页才看得到新的
-            // 整句候选；只刷新页面会把旧列表再发一遍。与 ApplyRescoredOrder 共用同一段。
-            // 首屏变了才请求重画，没变则不动界面。
-            (void)RequeryCandidatesPreservingOnline(owner);
-            break;
-        }
         }
     }
 
-    // 进程停在打字中时退出，闸门状态不能留给下一个读它的人。
-    SetTypingInProgress(false);
     ShutdownPipeClients();
     WakeNamedPipeListenersForShutdown();
 }
@@ -936,64 +804,6 @@ void EnqueueTask(TaskType type, const FanyImeNamedpipeData &pipeData, uint64_t a
         task.client_id = pipeData.client_id;
         task.activation_epoch = activation_epoch;
         task.enqueued_at = std::chrono::steady_clock::now();
-        PushTaskLocked(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
-void EnqueueCloudCandidate(const std::string &candidate, const std::string &pinyin, uint64_t generation)
-{
-    const AsyncRequestOrigin origin = FindCloudRequestOrigin(pinyin, generation);
-    if (origin.client_id == 0 || origin.activation_epoch == 0)
-    {
-        return;
-    }
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::ApplyCloudCandidate;
-        task.cloud_candidate = candidate;
-        task.cloud_pinyin = pinyin;
-        task.cloud_generation = generation;
-        task.online_query = origin.engine_query;
-        task.client_id = origin.client_id;
-        task.activation_epoch = origin.activation_epoch;
-        PushTaskLocked(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
-// 后台线程算完了一批整句重排。它不知道自己算的是不是当前这次输入——那要在任务线程上、拿着
-// g_inputSession 才判断得了——所以这里只负责把「去看一眼」排进队列，判断留给 ApplyRescoredOrder。
-void EnqueueRescoredCandidates()
-{
-    {
-        std::lock_guard lock(queueMutex);
-        if (rescoreApplyQueued)
-            return;
-        rescoreApplyQueued = true;
-        Task task;
-        task.type = TaskType::ApplyRescoredOrder;
-        PushTaskLocked(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
-void EnqueueAiCandidate(const std::string &candidate, const std::string &identity, uint64_t generation)
-{
-    const AsyncRequestOrigin origin = FindAiRequestOrigin(identity, generation);
-    if (origin.client_id == 0 || origin.activation_epoch == 0)
-        return;
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::ApplyAiCandidate;
-        task.ai_candidate = candidate;
-        task.ai_identity = identity;
-        task.ai_generation = generation;
-        task.online_query = origin.engine_query;
-        task.client_id = origin.client_id;
-        task.activation_epoch = origin.activation_epoch;
         PushTaskLocked(std::move(task));
     }
     pipe_queueCv.notify_one();

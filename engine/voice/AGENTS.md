@@ -1,7 +1,5 @@
-# Shared VoiceInput
+# AGENTS.md — engine/voice/
 
-Reusable C++17 code is in `src/` with public headers in `include/msime/voice/`. The standalone Windows host in `platforms/windows/` must not enter the public targets. The host owns microphone permission, hotkeys, UI, token storage, threading, and committing text; for this product the host is `server/`.
+公共语音模块的构建与接口约定见 [README.md](README.md)。这里只保留录音适配、声音活动检测、WAV 编码和编译宿主所需的 sherpa-onnx C API 头文件。
 
-Build `cmake -S voice -B build-voice`, then build and run CTest. Capture is optional, and core engine builds must not acquire voice dependencies. Local Whisper recognition was removed with the vendoring and stays out of this library. On-device recognition came back for users who cannot or will not send audio to a cloud provider, as a host feature: `server/src/voice-input/local_asr.*` loads a pinned sherpa-onnx runtime with `LoadLibrary`, and the runtime and models are downloaded on request by the settings window, never shipped or linked. The only file of it here is the vendored C API header in `third_party/sherpa-onnx/` (Apache-2.0, sherpa-onnx 1.13.8); update it together with the runtime pin in `server/src/voice-input/local_asr_catalog.h`, since the struct layouts must match the DLL. Public code uses `metasequoia::voice`, UTF-8 text and mono 16 kHz finite float PCM. Never open a microphone, send user audio or contact paid providers in automated tests; use synthetic samples and loopback HTTP fixtures.
-
-Preserve imported history and licenses. Network code must release handles on success and failure, bound responses, check status, support cancellation and avoid logging response bodies or tokens. Audio device state is per instance. Start/stop are serialized by the host; callbacks must never call stop or destroy the capture object.
+`voice/src/` 是可移植代码，公开头文件在 `voice/include/msime/voice/`；`voice/third_party/` 是上游副本，保留其格式与许可。修改后运行 `ctest`（开启 `MSIME_VOICE_CAPTURE` 时会覆盖 WavWriter 与 VadSegmenter）。不要恢复已移除的网络上传或合并服务代码。

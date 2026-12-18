@@ -20,8 +20,6 @@
 #include "engine/quanpin/quanpin_query.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "config/ime_config.h"
-#include "ai/jev_candidate_policy.h"
-#include "settings/collocation_model.h"
 #include "log/candidate_diag_log.h"
 
 using namespace event_listener_detail;
@@ -82,13 +80,7 @@ std::string BuildCurrentCandidatePage()
     ui.clear_page();
     const bool show_fixed_badge = GetConfiguredCandidateFixedBadge();
     const std::string fixed_badge_style = GetConfiguredCandidateFixedBadgeStyle();
-    const std::string ai_badge = AiSuggestionBadge(GetConfiguredCandidateAiBadgeStyle());
-    const bool show_sentence_source_badge = GetConfiguredAssocSentenceSourceBadge();
     const bool show_autocorrect_marker = GetConfiguredQuanpinAutocorrectMarker();
-    const std::string collocation_badge =
-        show_sentence_source_badge
-            ? " 〔" + std::string(collocation::BadgeForModel(GetConfiguredAssocSentenceCollocationModel())) + "〕"
-            : std::string();
     const int start = ui.current_page_start();
     const int loop = ui.current_page_count();
     int maxCount = 0;
@@ -107,25 +99,6 @@ std::string BuildCurrentCandidatePage()
         if (item.fuzzy && ApplyFuzzyPinyinHint(view, !fuzzy_pinyin_hint_shown, typed_pinyin_segments,
                                                quanpin::split_segments(FuzzyPinyinDisplayReading(item))))
             fuzzy_pinyin_hint_shown = true;
-        if (item.word == JevSelectionWord() && Jev::IsPoolSource(item) && item.fixed_position == 0)
-            view.badge = " 〔Jev〕";
-        else if (item.source == CandidateSource::CloudSuggestion)
-            view.badge = " ☁️";
-        else if (item.source == CandidateSource::AiSuggestion)
-            view.badge = ai_badge;
-        else if (show_sentence_source_badge)
-        {
-            if (item.source == CandidateSource::Generated && item.sentence_association)
-                view.badge = " 〔Trigram〕";
-            else if (item.source == CandidateSource::Fallback && item.sentence_association)
-                view.badge = " 〔Unigram〕";
-            else if (item.source == CandidateSource::NeuralDesktop)
-                view.badge = " 〔神经D〕";
-            else if (item.source == CandidateSource::NeuralKeyboard)
-                view.badge = " 〔神经K〕";
-            else if (item.source == CandidateSource::Collocation)
-                view.badge = collocation_badge;
-        }
         view.fixed_position = item.fixed_position > 0;
         ApplyFixedPositionBadge(view, show_fixed_badge, fixed_badge_style);
         const std::string visible = view.text + view.annotation + view.badge;
@@ -205,7 +178,6 @@ FanyImeIpc::CandidatePage BuildCandidatePageValue(const std::wstring &candidate_
 
 FanyImeIpc::CandidatePage BuildPublishableCandidatePage()
 {
-    RefreshJevSelection();
     const std::string candidate_string = BuildCurrentCandidatePage();
     // Host-drawn UI wants plain words (Microsoft IME style).
     const std::wstring published = IsUiLessMode() ? BuildUiLessCandidatePageW() : string_to_wstring(candidate_string);
@@ -229,16 +201,6 @@ void RefreshCandidatePageUi(bool show_window)
         PublishCandidatePage(std::move(page));
 }
 
-void RefreshCandidatePageUiAsync()
-{
-    auto page = BuildPublishableCandidatePage();
-    if (IsUiLessMode())
-    {
-        PublishCandidatePage(std::move(page));
-        return;
-    }
-    UpdateCandidatePage(std::move(page));
-}
 } // namespace event_listener_detail
 
 namespace FanyNamedPipe
@@ -468,7 +430,7 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
         if (fallback.empty())
             fallback = current_input;
         if (!fallback.empty())
-            items.emplace_back(fallback, fallback, 1, CandidateSource::Fallback);
+            items.emplace_back(fallback, fallback, 1, CandidateSource::Generated);
         spelled_by_character_set = false;
     }
     g_candidate_list_character_set = character_set;

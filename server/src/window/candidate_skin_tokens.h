@@ -74,7 +74,7 @@ struct CandSkinTokens
 // 减去它才是列表的 contentPadLeft。
 inline constexpr float kCandidateNumberTextPad = 5.0f;
 
-// baseLook 是内置基底的外观（CandidateSkinCatalog::ResolveBuiltInLook），package 是外部皮肤（内置皮肤传 nullptr）。
+// baseLook 是内置 Fluent 的外观，package 保留为空。
 // 配色、圆角与版式依次取基底、外部皮肤写了的值；em 长度按 fontSize 换算。surface / border / text 由
 // ResolveCandidateSkinPalette 给出，这里不填。
 CandSkinTokens ResolveCandidateSkinTokens(const CandidateSkinCatalog::Package &baseLook,

@@ -184,21 +184,6 @@ const std::string &GetConfiguredTsfPreeditStyle()
     return g_tsf_preedit_style;
 }
 
-bool SetConfiguredTsfPreeditStyle(const std::string &style)
-{
-    if (!GlobalSettings::isKnownTsfPreeditStyle(style))
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("appearance", "tsf_preedit_style", EscapeTomlBasicString(style)))
-    {
-        return false;
-    }
-    g_tsf_preedit_style = style;
-    RefreshEffectiveTsfPreeditStyle();
-    return true;
-}
-
 namespace ime_config_detail
 {
 void RefreshEffectiveTsfPreeditStyle()

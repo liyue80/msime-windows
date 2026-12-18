@@ -775,37 +775,13 @@ void FloatingToolbarPresenter::ApplyTheme()
         return;
     }
     const bool light = ResolveConfiguredTheme(GetConfiguredThemeFtb()) == "light";
-    // 跟随候选窗皮肤，外部皮肤用其 base，再叠上 [toolbar] 的覆盖。
-    // 皮肤在当前候选布局/主题下不生效时整份不套用，与候选窗同一条判定。
-    const std::string skinId = GetConfiguredCandidateSkin();
-    const std::filesystem::path skinsRoot = std::filesystem::path(CommonUtils::get_ime_data_path_w()) / L"skins";
     std::optional<CandidateSkinCatalog::Package> package;
-    std::string baseSkinId = skinId;
-    if (!CandidateSkinCatalog::IsBuiltIn(skinId))
-    {
-        package = CandidateSkinCatalog::LoadSupported(skinsRoot, skinId, GetConfiguredCandidateWindowLayout(),
-                                                      ResolveConfiguredTheme(GetConfiguredThemeCand()));
-        baseSkinId = package ? package->base : "fluent";
-    }
     FloatingToolbarSkin skin =
-        ResolveFloatingToolbarSkin(CandidateSkinCatalog::ResolveBuiltInLook(skinsRoot, baseSkinId), light);
-    if (package)
-    {
-        ApplyFloatingToolbarSkinOverrides(skin, *package, light);
-    }
-    impl_->imageMode = package && package->toolbarMode == "image";
-    impl_->skinAnimates = impl_->imageMode && package->schemaVersion >= 2;
+        ResolveFloatingToolbarSkin(CandidateSkinCatalog::FactoryLook("fluent"), light);
+    impl_->imageMode = false;
+    impl_->skinAnimates = false;
     impl_->imagePackage = {};
     std::wstring imageKey;
-    if (impl_->imageMode)
-    {
-        impl_->packageRoot = (skinsRoot / std::filesystem::u8path(package->id)).wstring() + L"\\";
-        impl_->imagePath = impl_->packageRoot + string_to_wstring(package->toolbarImage);
-        impl_->imageWidthDip = static_cast<float>(package->toolbarImageWidthDip);
-        impl_->imageHeightDip = static_cast<float>(package->toolbarImageHeightDip);
-        impl_->imagePackage = *package;
-        imageKey = impl_->imagePath + L"|" + std::to_wstring(GetCandidateSkinReloadRevision());
-    }
     if (imageKey != impl_->imageKey)
     {
         // 换了皮肤图或强制重载过（设置页改了皮肤文件）：丢掉解码过的图片与形状，动画重新起算。

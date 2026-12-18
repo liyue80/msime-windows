@@ -10,19 +10,7 @@ enum class CandidateSource
 {
     Database,
     UserDatabase,
-    CloudSuggestion,
-    AiSuggestion,
     Generated,
-    Fallback,
-    // 神经整句重排挑中的那一条：句子本身还是词格解出来的 n-best，chinese-ime-lm 的字符级
-    // Transformer 只负责在里面挑最准的一句，挑中的那行记在这里，词格自己的第一名仍记
-    // Generated。重排器弃权或后台还没算完时不会出现这两个来源。desktop 档更准更慢，
-    // keyboard 档更快。两者都属于「猜出来的整句」，落库/学习判定与 Generated/Fallback 同类。
-    NeuralDesktop,
-    NeuralKeyboard,
-    // 万象语法模型（octagram .gram）在词格 n-best 上重排挑中的那一句。句子仍是词格
-    // 解出来的，搭配强度表只负责挑；落库/学习判定与 NeuralDesktop/NeuralKeyboard 同类。
-    Collocation,
 };
 
 struct WordItem
@@ -50,19 +38,10 @@ struct WordItem
     // corrected_from 描述的是简拼展开，不是拼写纠错，候选窗据此不再附加 * 号。预编辑与
     // 排序仍按 corrected_from 走，不受这一位影响。
     bool jianpin_expansion = false;
-    // 只有整句联想（Google 解码器的 Fallback、kenlm 词格的 Generated）产出的那一行才置位。
-    // Generated/Fallback 同时被原样上屏等合成候选借用，候选窗的〔Trigram〕/〔Unigram〕
-    // 来源标签只认这个标记，不能单凭 source 判断。
-    bool sentence_association = false;
     // 字母词（msime.db 的 latin_words：T恤、AA制）单独出的那一行。来源仍记 Database，上屏、推进组合、
     // 繁体展开都和普通词条一样；只是它在 tbl_* 里没有行，调频、置顶、删词改不到它，只会白记选择计数，
     // 所以都不碰它，位置只由出厂权重和语言模型定（见 #1340）。
     bool latin_word = false;
-    // 长词前缀补全（#1343）插进来的那一行：首选是四个字以上的词时，以它开头的更长的词（中华人民 →
-    // 中华人民共和国）。来源仍记 Database，它在 tbl_* 里有真实的行；pinyin 是首选的 pinyin（选中后吃掉
-    // 整串输入），canonical_pinyin 是它自己的完整读音。调频只按自己的键加权，不参与按排位挪位置，见
-    // InputSession::learn_candidate。
-    bool prefix_completion = false;
     // 繁体模式下这一项显示与上屏的写法，由 server 展开候选列表时填（见
     // server/src/ipc/traditional_variant_expansion_policy.h），组页与上屏读它。空表示这一项没有
     // 展开，输出文字由 server 按当前字形从 word 得到（简体模式下就是 word）。

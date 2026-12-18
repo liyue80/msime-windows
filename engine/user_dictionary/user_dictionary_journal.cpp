@@ -21,7 +21,7 @@
 #include <mutex>
 #include <numeric>
 #include "../core/data_path.h"
-#include "../neural/json.h"
+#include "../core/json.h"
 #include "../quanpin/latin_words.h"
 #include "../quanpin/quanpin_utils.h"
 
@@ -1408,17 +1408,6 @@ void apply_fixed_positions(
         "SELECT entry_key,value,position FROM fixed_candidate_positions WHERE context_key=?1 ORDER BY position");
     if (!fixed || !bind_text(fixed.get(), 1, context_key))
         return;
-    std::vector<WordItem> dynamic_candidates;
-    candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
-                                    [&](const WordItem &item) {
-                                        if (item.source != CandidateSource::CloudSuggestion &&
-                                            item.source != CandidateSource::AiSuggestion)
-                                            return false;
-                                        dynamic_candidates.push_back(item);
-                                        return true;
-                                    }),
-                     candidates.end());
-
     struct Fixed
     {
         WordItem item;
@@ -1456,12 +1445,6 @@ void apply_fixed_positions(
     {
         const size_t index = (std::min)(static_cast<size_t>(row.position - 1), candidates.size());
         candidates.insert(candidates.begin() + index, row.item);
-    }
-    for (const auto &item : dynamic_candidates)
-    {
-        const size_t preferred_index = item.source == CandidateSource::CloudSuggestion ? 1 : 2;
-        const size_t index = (std::min)(preferred_index, candidates.size());
-        candidates.insert(candidates.begin() + index, item);
     }
 }
 
@@ -1722,7 +1705,7 @@ std::optional<std::string> shipped_dictionary_identity(const std::string &main_d
     const std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
     try
     {
-        const auto manifest = neural::json::parse(text);
+        const auto manifest = metasequoia::json::parse(text);
         const auto *files = manifest.find("files");
         const auto *dictionary = files != nullptr ? files->find(metasequoia::assets::main_dictionary) : nullptr;
         const auto *sha256 = dictionary != nullptr ? dictionary->find("sha256") : nullptr;

@@ -1,408 +1,142 @@
-// 候选窗外观配置：每页候选数、字体与字号、文字颜色、布局与跟随光标、
-// 皮肤、预编辑样式、固定徽标和设置窗口保留时长。
+// 固定 Fluent 外观。产品不再提供皮肤切换或外观配置页，以下取值是内置 Fluent 的默认展示。
 #include "config/ime_config_internal.h"
-#include <algorithm>
-#include <cctype>
+#include <Windows.h>
+#include <winreg.h>
+#include <array>
 #include <string>
-#include <utility>
 #include <vector>
 
-using namespace ime_config_detail;
-
-int GetConfiguredCandidatePageSize()
+namespace
 {
-    return g_candidate_page_size;
-}
+const std::array<std::string, 2> kFallbackFonts = {"Noto Sans SC", "Microsoft YaHei"};
+} // namespace
 
-bool SetConfiguredCandidatePageSize(int page_size)
-{
-    if (page_size < 3 || page_size > 9)
-        return false;
-    if (!WriteConfiguredValue("appearance", "page_size", std::to_string(page_size)))
-        return false;
-    g_candidate_page_size = page_size;
-    return true;
-}
+int GetConfiguredCandidatePageSize() { return 6; }
 
 const std::string &GetConfiguredCandidateFont()
 {
-    return g_candidate_font;
-}
-
-bool SetConfiguredCandidateFont(const std::string &font)
-{
-    if (font.empty() || font.size() > 64)
-        return false;
-    if (!WriteConfiguredValue("appearance", "font", EscapeTomlBasicString(font)))
-        return false;
-    g_candidate_font = font;
-    return true;
+    static const std::string value = "Noto Sans SC";
+    return value;
 }
 
 const std::string &GetConfiguredCandidateDefaultFont()
 {
-    return g_candidate_default_font;
-}
-
-bool SetConfiguredCandidateDefaultFont(const std::string &font)
-{
-    if (font.empty() || font.size() > 64)
-        return false;
-    if (!WriteConfiguredValue("appearance", "default_font", EscapeTomlBasicString(font)))
-        return false;
-    g_candidate_default_font = font;
-    return true;
-}
-
-int GetConfiguredCandidateFontSize()
-{
-    return g_candidate_font_size;
+    static const std::string value = "Microsoft YaHei";
+    return value;
 }
 
 const std::vector<std::string> &GetConfiguredCandidateFallbackFonts()
 {
-    return g_candidate_fallback_fonts;
+    static const std::vector<std::string> value(kFallbackFonts.begin(), kFallbackFonts.end());
+    return value;
 }
 
-std::vector<std::string> GetConfiguredCandidateFallbackFontFamilies()
-{
-    std::vector<std::string> families;
-    for (const auto &font : g_candidate_fallback_fonts)
-        families.push_back(ResolveSystemFontFamilyForCss(font));
-    return families;
-}
-
-bool SetConfiguredCandidateFallbackFonts(const std::vector<std::string> &fonts)
-{
-    if (fonts.size() > 32)
-        return false;
-    std::vector<std::string> normalized;
-    std::string value = "[";
-    for (const auto &font : fonts)
-    {
-        if (font.empty() || font.size() > 256 ||
-            std::any_of(font.begin(), font.end(), [](unsigned char ch) { return ch < 32 || ch == 127; }))
-            return false;
-        if (std::find(normalized.begin(), normalized.end(), font) != normalized.end())
-            continue;
-        if (!normalized.empty())
-            value += ", ";
-        value += EscapeTomlBasicString(font);
-        normalized.push_back(font);
-    }
-    value += "]";
-    if (!WriteConfiguredValue("appearance", "fallback_fonts", value))
-        return false;
-    g_candidate_fallback_fonts = std::move(normalized);
-    return true;
-}
-
-bool SetConfiguredCandidateFontSize(int font_size)
-{
-    if (font_size < kCandidateFontSizeMin || font_size > kCandidateFontSizeMax)
-        return false;
-    if (!WriteConfiguredValue("appearance", "font_size", std::to_string(font_size)))
-        return false;
-    g_candidate_font_size = font_size;
-    return true;
-}
-
-int GetConfiguredCandidateWindowPreeditFontSize()
-{
-    return g_candidate_window_preedit_font_size;
-}
-
-bool SetConfiguredCandidateWindowPreeditFontSize(int font_size)
-{
-    if (font_size < kCandidateFontSizeMin || font_size > kCandidateFontSizeMax)
-        return false;
-    if (!WriteConfiguredValue("appearance", "candidate_window_preedit_font_size", std::to_string(font_size)))
-        return false;
-    g_candidate_window_preedit_font_size = font_size;
-    return true;
-}
-
-namespace
-{
-bool IsValidCandidateTextColor(const std::string &color)
-{
-    if (color.empty() || color == "auto")
-        return true;
-    if (color.size() != 7 || color[0] != '#')
-        return false;
-    for (size_t i = 1; i < color.size(); ++i)
-    {
-        const unsigned char ch = static_cast<unsigned char>(color[i]);
-        if (!std::isxdigit(ch))
-            return false;
-    }
-    return true;
-}
-} // namespace
+std::vector<std::string> GetConfiguredCandidateFallbackFontFamilies() { return GetConfiguredCandidateFallbackFonts(); }
+int GetConfiguredCandidateFontSize() { return 18; }
+int GetConfiguredCandidateWindowPreeditFontSize() { return 15; }
 
 const std::string &GetConfiguredCandidateTextColor()
 {
-    return g_candidate_text_color;
-}
-
-bool SetConfiguredCandidateTextColor(const std::string &color)
-{
-    const std::string normalized = color.empty() ? "auto" : color;
-    if (!IsValidCandidateTextColor(normalized))
-        return false;
-    if (!WriteConfiguredValue("appearance", "cand_text_color", EscapeTomlBasicString(normalized)))
-        return false;
-    g_candidate_text_color = normalized;
-    return true;
+    static const std::string value = "auto";
+    return value;
 }
 
 const std::string &GetConfiguredCandidateWindowLayout()
 {
-    return g_candidate_window_layout;
+    static const std::string value = "horizontal";
+    return value;
 }
 
-bool SetConfiguredCandidateWindowLayout(const std::string &layout)
-{
-    if (layout != "vertical" && layout != "horizontal")
-    {
-        return false;
-    }
-
-    if (!WriteConfiguredValue("appearance", "candidate_window_layout", EscapeTomlBasicString(layout)))
-    {
-        return false;
-    }
-    g_candidate_window_layout = layout;
-    return true;
-}
-
-bool GetConfiguredCandidateWindowFollowCursor()
-{
-    return g_candidate_window_follow_cursor;
-}
-
-bool SetConfiguredCandidateWindowFollowCursor(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_follow_cursor", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_follow_cursor = enabled;
-    return true;
-}
-
-bool GetConfiguredCandidateWindowFitContent()
-{
-    return g_candidate_window_fit_content;
-}
-
-bool SetConfiguredCandidateWindowFitContent(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_fit_content", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_fit_content = enabled;
-    return true;
-}
-
-bool GetConfiguredCandidateWindowSingleLine()
-{
-    return g_candidate_window_single_line;
-}
-
-bool SetConfiguredCandidateWindowSingleLine(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_single_line", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_single_line = enabled;
-    return true;
-}
-
-bool GetConfiguredCandidateWindowFixedWidth()
-{
-    return g_candidate_window_fixed_width;
-}
-
-bool SetConfiguredCandidateWindowFixedWidth(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_fixed_width", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_fixed_width = enabled;
-    return true;
-}
-
-double GetConfiguredCandidateWindowFixedWidthRatio()
-{
-    return g_candidate_window_fixed_width_ratio;
-}
-
-bool SetConfiguredCandidateWindowFixedWidthRatio(double ratio)
-{
-    if (!(ratio >= kCandidateWindowFixedWidthRatioMin && ratio <= kCandidateWindowFixedWidthRatioMax))
-    {
-        return false;
-    }
-    // 存千分之一精度，滑块拖出来的浮点尾巴不进配置文件。
-    const int permille = static_cast<int>(ratio * 1000.0 + 0.5);
-    ratio = permille / 1000.0;
-    std::string text = std::to_string(permille / 1000) + "." + std::to_string(1000 + permille % 1000).substr(1);
-    while (text.size() > 3 && text.back() == '0')
-        text.pop_back();
-    if (!WriteConfiguredValue("appearance", "candidate_window_fixed_width_ratio", text))
-    {
-        return false;
-    }
-    g_candidate_window_fixed_width_ratio = ratio;
-    return true;
-}
-
-bool CandidateWindowFixedWidthActive()
-{
-    return g_candidate_window_fixed_width && g_candidate_window_layout == "horizontal";
-}
-
-bool GetConfiguredCandidateWindowFixedHeight()
-{
-    return g_candidate_window_fixed_height;
-}
-
-bool SetConfiguredCandidateWindowFixedHeight(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_fixed_height", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_fixed_height = enabled;
-    return true;
-}
+bool GetConfiguredCandidateWindowFollowCursor() { return true; }
+bool GetConfiguredCandidateWindowFitContent() { return false; }
+bool GetConfiguredCandidateWindowSingleLine() { return false; }
+bool GetConfiguredCandidateWindowFixedWidth() { return false; }
+double GetConfiguredCandidateWindowFixedWidthRatio() { return kCandidateWindowFixedWidthRatioDefault; }
+bool CandidateWindowFixedWidthActive() { return false; }
+bool GetConfiguredCandidateWindowFixedHeight() { return false; }
 
 const std::string &GetConfiguredCandidateSkin()
 {
-    return g_candidate_skin;
-}
-
-bool SetConfiguredCandidateSkin(const std::string &skin)
-{
-    if (!IsValidCandidateSkinId(skin))
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("appearance", "candidate_skin", EscapeTomlBasicString(skin)))
-    {
-        return false;
-    }
-    g_candidate_skin = skin;
-    return true;
+    static const std::string value = "fluent";
+    return value;
 }
 
 const std::string &GetConfiguredCandidateWindowPreeditStyle()
 {
-    return g_candidate_window_preedit_style;
+    static const std::string value = "pinyin";
+    return value;
 }
 
-bool SetConfiguredCandidateWindowPreeditStyle(const std::string &style)
-{
-    if (style != "pinyin" && style != "empty")
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("appearance", "candidate_window_preedit_style", EscapeTomlBasicString(style)))
-    {
-        return false;
-    }
-    g_candidate_window_preedit_style = style;
-    return true;
-}
-
-bool GetConfiguredCandidateFixedBadge()
-{
-    return g_candidate_fixed_badge;
-}
-
-bool SetConfiguredCandidateFixedBadge(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_fixed_badge", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_fixed_badge = enabled;
-    return true;
-}
+bool GetConfiguredCandidateFixedBadge() { return true; }
 
 const std::string &GetConfiguredCandidateFixedBadgeStyle()
 {
-    return g_candidate_fixed_badge_style;
-}
-
-bool SetConfiguredCandidateFixedBadgeStyle(const std::string &style)
-{
-    if (!IsValidCandidateFixedBadgeStyle(style))
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("appearance", "candidate_fixed_badge_style", EscapeTomlBasicString(style)))
-    {
-        return false;
-    }
-    g_candidate_fixed_badge_style = style;
-    return true;
-}
-
-const std::string &GetConfiguredCandidateAiBadgeStyle()
-{
-    return g_candidate_ai_badge_style;
-}
-
-bool SetConfiguredCandidateAiBadgeStyle(const std::string &style)
-{
-    if (!IsValidCandidateAiBadgeStyle(style))
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("appearance", "candidate_ai_badge_style", EscapeTomlBasicString(style)))
-    {
-        return false;
-    }
-    g_candidate_ai_badge_style = style;
-    return true;
+    static const std::string value = "paperclip";
+    return value;
 }
 
 const std::string &GetConfiguredSettingsWindowLinger()
 {
-    return g_settings_window_linger;
+    static const std::string value = "off";
+    return value;
 }
 
-bool SetConfiguredSettingsWindowLinger(const std::string &linger)
+bool GetConfiguredSettingsLaunchAnimation() { return true; }
+double GetConfiguredFloatingToolbarScale() { return 1.0; }
+int GetConfiguredFloatingToolbarFontSize() { return 22; }
+bool GetConfiguredFloatingToolbarShadow() { return true; }
+
+bool IsSystemAppsLightTheme()
 {
-    if (!IsValidSettingsWindowLinger(linger))
-    {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", 0,
+                      KEY_READ, &key) != ERROR_SUCCESS)
         return false;
-    }
-    if (!WriteConfiguredValue("appearance", "settings_window_linger", EscapeTomlBasicString(linger)))
-    {
-        return false;
-    }
-    g_settings_window_linger = linger;
-    return true;
+    DWORD value = 0;
+    DWORD size = sizeof(value);
+    const LONG result =
+        RegQueryValueExW(key, L"AppsUseLightTheme", nullptr, nullptr, reinterpret_cast<LPBYTE>(&value), &size);
+    RegCloseKey(key);
+    return result == ERROR_SUCCESS && value != 0;
 }
 
-bool GetConfiguredSettingsLaunchAnimation()
+std::string ResolveConfiguredTheme(const std::string &)
 {
-    return g_settings_launch_animation;
+    return IsSystemAppsLightTheme() ? "light" : "dark";
 }
 
-bool SetConfiguredSettingsLaunchAnimation(bool enabled)
+const std::string &GetConfiguredThemeMode()
 {
-    if (!WriteConfiguredValue("appearance", "settings_launch_animation", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_settings_launch_animation = enabled;
-    return true;
+    static const std::string value = "system";
+    return value;
 }
-
+const std::string &GetConfiguredThemeSettings()
+{
+    static const std::string value = "follow";
+    return value;
+}
+const std::string &GetConfiguredThemeCand()
+{
+    static const std::string value = "follow";
+    return value;
+}
+const std::string &GetConfiguredThemeFtb()
+{
+    static const std::string value = "follow";
+    return value;
+}
+const std::string &GetConfiguredThemeMenu()
+{
+    static const std::string value = "follow";
+    return value;
+}
+const std::string &GetConfiguredThemeEmoji()
+{
+    static const std::string value = "follow";
+    return value;
+}
+const std::string &GetConfiguredThemeVoice()
+{
+    static const std::string value = "follow";
+    return value;
+}

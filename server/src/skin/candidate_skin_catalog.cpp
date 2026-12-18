@@ -1212,30 +1212,9 @@ const Package &FactoryLook(const std::string &id)
     return FactoryEntryOrFluent(id).look;
 }
 
-Package ResolveBuiltInLook(const std::filesystem::path &skinsRoot, const std::string &id)
+Package ResolveBuiltInLook(const std::filesystem::path &, const std::string &id)
 {
-    const std::string key = HasFactoryLook(id) ? id : std::string("fluent");
-    Package look = FactoryLook(key);
-    const std::filesystem::path manifest =
-        skinsRoot / std::filesystem::u8path(kDefaultSkinsFolder) / std::filesystem::u8path(key) / L"skin.toml";
-    try
-    {
-        const std::optional<toml::table> parsed = ParseManifest(manifest);
-        if (!parsed)
-        {
-            return look;
-        }
-        // 叠在副本上读，数据目录里的清单哪一项写错了就整份不用，回到出厂外观。
-        Package overlaid = look;
-        if (ReadLook(*parsed, overlaid, nullptr))
-        {
-            return overlaid;
-        }
-    }
-    catch (const std::exception &)
-    {
-    }
-    return look;
+    return FactoryLook(id);
 }
 
 DefaultSkin ResolveBuiltInInfo(const std::filesystem::path &skinsRoot, const std::string &id)
@@ -1958,55 +1937,30 @@ bool SwitchValue(const std::optional<DefaultSkin> &defaults, std::optional<bool>
 }
 } // namespace
 
-bool ResolvePageArrows(const std::filesystem::path &skinsRoot, const std::string &skinId, const Package *package,
+bool ResolvePageArrows(const std::filesystem::path &, const std::string &skinId, const Package *package,
                        bool horizontal)
 {
-    if (package)
-    {
-        const CandidateGeometry &layout = horizontal ? package->horizontalGeometry : package->verticalGeometry;
-        if (layout.pageArrows)
-        {
-            return *layout.pageArrows;
-        }
-        if (package->pageArrows)
-        {
-            return *package->pageArrows;
-        }
-    }
-    const std::string base = package ? package->base : skinId;
-    // 配置里的皮肤既不是内置、也没能作为外部皮肤加载时，渲染端回退到 fluent，这里跟着回退。
-    const auto defaults = LoadDefault(skinsRoot, IsBuiltIn(base) ? base : "fluent");
-    return SwitchValue(defaults, &DefaultSkin::pageArrows, base, kDefaultPageArrows);
+    const Package &look = FactoryLook(package ? package->base : skinId);
+    if (horizontal && look.horizontalGeometry.pageArrows)
+        return *look.horizontalGeometry.pageArrows;
+    if (look.pageArrows)
+        return *look.pageArrows;
+    return kDefaultPageArrows;
 }
 
-bool ResolveFitContent(const std::filesystem::path &skinsRoot, const std::string &skinId, const Package *package,
-                       bool horizontal)
+bool ResolveFitContent(const std::filesystem::path &, const std::string &skinId, const Package *package, bool horizontal)
 {
-    if (package)
-    {
-        const CandidateGeometry &layout = horizontal ? package->horizontalGeometry : package->verticalGeometry;
-        if (layout.fitContent)
-        {
-            return *layout.fitContent;
-        }
-        if (package->fitContent)
-        {
-            return *package->fitContent;
-        }
-    }
-    const std::string base = package ? package->base : skinId;
-    const auto defaults = LoadDefault(skinsRoot, IsBuiltIn(base) ? base : "fluent");
-    return SwitchValue(defaults, &DefaultSkin::fitContent, base, kDefaultFitContent);
+    const Package &look = FactoryLook(package ? package->base : skinId);
+    if (horizontal && look.horizontalGeometry.fitContent)
+        return *look.horizontalGeometry.fitContent;
+    if (look.fitContent)
+        return *look.fitContent;
+    return kDefaultFitContent;
 }
 
-bool ResolveExpandPanel(const std::filesystem::path &skinsRoot, const std::string &skinId, const Package *package)
+bool ResolveExpandPanel(const std::filesystem::path &, const std::string &skinId, const Package *package)
 {
-    if (package && package->expandPanel)
-    {
-        return *package->expandPanel;
-    }
-    const std::string base = package ? package->base : skinId;
-    const auto defaults = LoadDefault(skinsRoot, IsBuiltIn(base) ? base : "fluent");
-    return SwitchValue(defaults, &DefaultSkin::expandPanel, base, kDefaultExpandPanel);
+    const Package &look = FactoryLook(package ? package->base : skinId);
+    return look.expandPanel.value_or(kDefaultExpandPanel);
 }
 } // namespace CandidateSkinCatalog

@@ -40,7 +40,7 @@ class SettingsModel
     // that depend on it react at once, as the page does before the host answers; the
     // next snapshot from the host is authoritative either way.
     void Update(std::string_view path, Json value);
-    // Posts any client message, e.g. Post("openSkinDirectory") or
+    // Posts any client message, e.g. Post("openLogDirectory") or
     // Post("dictionaryRequest", {{"requestId", id}, ...}). `data` null omits the field.
     void Post(const std::string &type, Json data = nullptr);
     std::string NewRequestId(std::string_view prefix = "native");

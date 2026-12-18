@@ -10,73 +10,19 @@
 #include <system_error>
 #include <utility>
 #include <vector>
-#include "voice-input/voice_providers.h"
 
 using namespace ime_config_detail;
 
 namespace
 {
-// 剥掉单行 TOML 字符串两侧的引号。凭证值从不跨行，够用了。
-std::string UnquoteTomlScalar(const std::string &value)
-{
-    if (value.size() >= 2 && (value.front() == '"' || value.front() == '\'') && value.back() == value.front())
-    {
-        return value.substr(1, value.size() - 2);
-    }
-    return value;
-}
-
-// 用户是否真的填过这个凭证：区别于出厂占位符（<YOUR_...> / FAKESECRET_ / 空）。assignment_id 为
-// MakeTomlAssignmentId 生成的 "section\x01key"。
-bool AssignmentHoldsRealCredential(const std::string &assignment_id, const std::string &raw_value)
-{
-    const size_t separator = assignment_id.find('\x01');
-    const std::string key = separator == std::string::npos ? assignment_id : assignment_id.substr(separator + 1);
-    if (!IsCredentialKey(key))
-    {
-        return false;
-    }
-    return !VoiceInput::IsPlaceholderToken(UnquoteTomlScalar(raw_value));
-}
-
-// 把用户填过真值的凭证逐条重放到 text 上：有键改值，无键则在其分节里插入。幂等——重放已经等于
-// 目标值的凭证不改变结果。既给正常合并兜底（新模板漏掉某个凭证键的模板漂移），也给损坏配置的抢救
-// 路径兜底（整体合并失败、只能回退到出厂模板时，仍保住 token）。
-std::string ReapplyRealCredentials(std::string text, const std::map<std::string, std::string> &user_values)
-{
-    for (const auto &entry : user_values)
-    {
-        if (!AssignmentHoldsRealCredential(entry.first, entry.second))
-        {
-            continue;
-        }
-        const size_t separator = entry.first.find('\x01');
-        const std::string section = separator == std::string::npos ? std::string() : entry.first.substr(0, separator);
-        const std::string key = separator == std::string::npos ? entry.first : entry.first.substr(separator + 1);
-        if (!ReplaceTomlValuePreservingFormatting(text, section, key, entry.second))
-        {
-            InsertTomlValuePreservingFormatting(text, section, key, entry.second);
-        }
-    }
-    return text;
-}
-
 // 这些键改过出厂默认值，但新默认只给新装用户：老用户的值哪怕仍等于旧默认，也是他一直在用的行为
 // （语音、横竖排……），升级时按「没动过就跟随新默认」翻掉，等于替他改了设置。
 // 以后改模板里某个已有键的默认值、又不想推给老用户时，把键加进这里。
 bool KeepsPreviousDefaultOnUpgrade(const std::string &assignment_id)
 {
     static const std::set<std::string> kIds = {
-        MakeTomlAssignmentId("general", "floating_toolbar_font_size"),
-        MakeTomlAssignmentId("association", "sentence_wordlattice"),
         MakeTomlAssignmentId("input", "default_ime_mode"),
-        MakeTomlAssignmentId("appearance", "candidate_window_layout"),
-        MakeTomlAssignmentId("appearance", "candidate_skin"),
         MakeTomlAssignmentId("voice_input", "voice_input"),
-        MakeTomlAssignmentId("voice_input", "doubao_enable_ddc"),
-        // 新装默认本地离线识别；老用户多半已在豆包上填好 Token，不能升级一次就被换到一个还没下载的本地模型。
-        MakeTomlAssignmentId("voice_input", "asr_provider"),
-        MakeTomlAssignmentId("ai_assistant", "enabled"),
     };
     return kIds.count(assignment_id) != 0;
 }
@@ -85,15 +31,6 @@ bool KeepsPreviousDefaultOnUpgrade(const std::string &assignment_id)
 std::string MergeTomlIntoTemplate(const std::string &template_text, std::map<std::string, std::string> user_values,
                                   const std::map<std::string, std::string> &baseline_values)
 {
-    const auto fallback_id = MakeTomlAssignmentId("appearance", "fallback_fonts");
-    if (!user_values.empty() && user_values.find(fallback_id) == user_values.end())
-    {
-        const auto font = user_values.find(MakeTomlAssignmentId("appearance", "font"));
-        const auto default_font = user_values.find(MakeTomlAssignmentId("appearance", "default_font"));
-        user_values[fallback_id] = "[" + (font == user_values.end() ? "\"Noto Sans SC\"" : font->second) + ", " +
-                                   (default_font == user_values.end() ? "\"Microsoft YaHei\"" : default_font->second) +
-                                   "]";
-    }
     // 顿号自定义加 / 时，老配置里没有这个键：升级用户保持原来只有 \ 出顿号，/ 默认开只给新装用户。
     const auto enumeration_comma_slash_id = MakeTomlAssignmentId("input", "enumeration_comma_slash");
     if (!user_values.empty() && user_values.find(enumeration_comma_slash_id) == user_values.end())
@@ -139,7 +76,7 @@ std::string MergeTomlIntoTemplate(const std::string &template_text, std::map<std
     {
         merged.replace(patch->begin, patch->end - patch->begin, patch->value);
     }
-    return ReapplyRealCredentials(std::move(merged), user_values);
+    return merged;
 }
 
 std::filesystem::path AcpDecodedUtf8Path(const std::filesystem::path &wide_path)
@@ -266,12 +203,6 @@ void SyncConfigWithInstalledTemplate()
                 {
                     WriteFileTextAtomically(baseline_path, template_text);
                 }
-                return;
-            }
-            const std::string fallback = ReapplyRealCredentials(template_text, salvaged_values);
-            if (TomlTextIsParseable(fallback) && WriteFileTextAtomically(g_config_path, fallback))
-            {
-                WriteFileTextAtomically(baseline_path, template_text);
                 return;
             }
         }

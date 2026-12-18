@@ -114,20 +114,18 @@ inline constexpr std::size_t kLatinWordCompletionLimit = 2;
 // 整串命中在前、补全在后，各自保持传进来的先后；只覆盖输入前一部分的候选排在它们后面，开头没有覆盖
 // 整串的候选时字母词排第一。普通候选彼此的先后不变。词格对整串也会解出同一个词（txu 的整句就是
 // T恤），那是猜出来的一行，换成这里的词条。
-// 覆盖整串：整句（sentence_association），或 pinyin 去掉分隔符后的键数不少于 covered_code 的键数。这是按读音
-// 字母数与键数比较的长度判断，不是候选实际消费了整串：开着模糊音或拼音纠错时两者可能差一两位，字母词的位置
-// 跟着偏一两位。整句一律算覆盖整串，前提是调用方只对整串解出整句。
+// 覆盖整串：pinyin 去掉分隔符后的键数不少于 covered_code 的键数。这是按读音字母数与键数比较的
+// 长度判断，不是候选实际消费了整串：开着模糊音或拼音纠错时两者可能差一两位，字母词的位置跟着偏一两位。
 // covered_code 是读音要盖到的那一串，与候选的 pinyin 同一种写法（音节用撇号分隔）；
 // 辅码键不在其中。selection_code 是字母词选中后要吃掉的输入。
 void insert_latin_candidates(std::vector<WordItem> &result, const std::vector<const LatinWord *> &exact,
                              const std::vector<const LatinWord *> &completions, const std::string &selection_code,
                              const std::string &covered_code);
 
-// 词格的跨度查询里补上字母词：跨度里拼起来的字母等于某个字母词的编码时，把它放在 rows 最前
-// （词格每个跨度只取前 span_limit 行）。词库查询本来就跳过含 t、k 这类不完整音节的跨度，所以
+// 词格跨度查询里补上字母词：跨度里拼起来的字母等于某个字母词的编码时，把它放在 rows 最前
+// （每个跨度只取前 span_limit 行）。词库查询本来就跳过含 t、k 这类不完整音节的跨度，所以
 // 单字母段只能由字母词覆盖，不会被简拼展开成「他」「特」。
-void prepend_latin_lexemes(const LatinWords &words, const Segments &span, const ngram::LanguageModel *model,
-                           std::vector<LatticeLexeme> &rows);
+void prepend_latin_lexemes(const LatinWords &words, const Segments &span, std::vector<LatticeLexeme> &rows);
 
 // 一段切分里的字母拼起来（去掉分隔符）；混进非小写字母时返回空串。
 std::string latin_code(const Segments &segments);

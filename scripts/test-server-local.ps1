@@ -33,7 +33,6 @@ if (Test-Path -LiteralPath $data) { Remove-Item -LiteralPath $data -Recurse -For
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 # The dictionaries come from a local build, so a stale copy here would silently test old data.
 Copy-Item (Join-Path $verified '*') -Destination $data -Force
-Copy-Item (Join-Path $server 'assets/tables/*') -Destination $data -Force
 Copy-Item (Join-Path $server 'assets/config/config.toml') -Destination $data -Force
 
 # Both names matter: the server reads Win32 environment variables, the engine reads the CRT copy.

@@ -93,68 +93,6 @@ bool SetConfiguredFloatingToolbarItemEnabled(const std::string &item, bool enabl
     return true;
 }
 
-namespace
-{
-double SnapFloatingToolbarScale(double scale)
-{
-    static const double kAllowed[] = {0.75, 1.0, 1.25, 1.5};
-    double best = 1.0;
-    double bestDelta = std::abs(scale - best);
-    for (double candidate : kAllowed)
-    {
-        const double delta = std::abs(scale - candidate);
-        if (delta < bestDelta)
-        {
-            best = candidate;
-            bestDelta = delta;
-        }
-    }
-    return best;
-}
-
-std::string FormatFloatingToolbarScale(double scale)
-{
-    if (std::abs(scale - 0.75) < 0.001)
-        return "0.75";
-    if (std::abs(scale - 1.25) < 0.001)
-        return "1.25";
-    if (std::abs(scale - 1.5) < 0.001)
-        return "1.5";
-    return "1.0";
-}
-} // namespace
-
-double GetConfiguredFloatingToolbarScale()
-{
-    return g_floating_toolbar_scale;
-}
-
-bool SetConfiguredFloatingToolbarScale(double scale)
-{
-    if (scale < kFloatingToolbarScaleMin || scale > kFloatingToolbarScaleMax)
-        return false;
-    scale = SnapFloatingToolbarScale(scale);
-    if (!WriteConfiguredValue("general", "floating_toolbar_scale", FormatFloatingToolbarScale(scale)))
-        return false;
-    g_floating_toolbar_scale = scale;
-    return true;
-}
-
-int GetConfiguredFloatingToolbarFontSize()
-{
-    return g_floating_toolbar_font_size;
-}
-
-bool SetConfiguredFloatingToolbarFontSize(int font_size)
-{
-    if (font_size < kFloatingToolbarFontSizeMin || font_size > kFloatingToolbarFontSizeMax)
-        return false;
-    if (!WriteConfiguredValue("general", "floating_toolbar_font_size", std::to_string(font_size)))
-        return false;
-    g_floating_toolbar_font_size = font_size;
-    return true;
-}
-
 bool GetConfiguredFloatingToolbarAutoHide()
 {
     return g_floating_toolbar_auto_hide;
@@ -183,10 +121,6 @@ bool SetConfiguredFloatingToolbarAutoHideDelay(int seconds)
     return true;
 }
 
-bool GetConfiguredFloatingToolbarShadow()
-{
-    return g_floating_toolbar_shadow;
-}
 
 bool SetConfiguredFloatingToolbarShadow(bool enabled)
 {

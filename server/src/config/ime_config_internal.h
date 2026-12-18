@@ -116,8 +116,6 @@ extern int g_candidate_font_size;
 extern int g_candidate_window_preedit_font_size;
 extern std::atomic_bool g_diagnostic_log_enabled;
 extern std::atomic_bool g_tsf_diagnostic_log_enabled;
-extern std::atomic_bool g_statistics_enabled;
-extern std::string g_statistics_retention;
 extern std::string g_candidate_text_color;
 extern bool g_escape_keeps_selected_word;
 extern std::string g_tsf_preedit_style;
@@ -139,26 +137,6 @@ extern int g_floating_toolbar_font_size;
 extern bool g_floating_toolbar_auto_hide;
 extern int g_floating_toolbar_auto_hide_delay;
 extern bool g_floating_toolbar_shadow;
-extern bool g_cloud_candidates_enabled;
-extern bool g_assoc_sentence_wordlattice;
-extern bool g_assoc_sentence_google;
-extern bool g_assoc_sentence_neural_desktop;
-extern bool g_assoc_sentence_neural_keyboard;
-extern bool g_assoc_context_candidate_rerank;
-extern bool g_assoc_prefix_completion;
-extern std::size_t g_assoc_prefix_completion_min_chars;
-extern bool g_assoc_sentence_show_next_on_duplicate;
-extern bool g_assoc_sentence_source_badge;
-extern bool g_assoc_sentence_collocation_enabled;
-extern std::string g_assoc_sentence_collocation_model;
-extern double g_assoc_sentence_collocation_weight;
-// octagram 六参数（万象现行默认）。不进设置页，供配置文件高级调参。
-extern int g_assoc_sentence_collocation_max_length;
-extern int g_assoc_sentence_collocation_min_length;
-extern double g_assoc_sentence_collocation_penalty;
-extern double g_assoc_sentence_collocation_non_penalty;
-extern double g_assoc_sentence_collocation_weak_penalty;
-extern double g_assoc_sentence_collocation_rear_penalty;
 extern std::atomic<bool> g_dr_dict_enabled;
 extern std::atomic<bool> g_dr_dict_english_popup;
 extern std::atomic<bool> g_dr_dict_lookup_candidate_hotkey;
@@ -193,7 +171,6 @@ extern std::string g_candidate_skin;
 extern std::string g_candidate_window_preedit_style;
 extern bool g_candidate_fixed_badge;
 extern std::string g_candidate_fixed_badge_style;
-extern std::string g_candidate_ai_badge_style;
 extern std::string g_settings_window_linger;
 extern bool g_settings_launch_animation;
 extern std::string g_theme_mode;
@@ -205,12 +182,9 @@ extern std::string g_theme_emoji;
 extern std::string g_theme_voice;
 extern std::shared_mutex g_voice_input_mutex;
 extern VoiceInputConfig g_voice_input;
-extern AiAssistantConfig g_ai_assistant;
 extern std::mutex g_network_proxy_mutex;
 extern NetworkProxyConfig g_network_proxy; // guarded by g_network_proxy_mutex
 extern FrequencyAdjustmentConfig g_frequency_adjustment;
-extern std::mutex g_sync_mutex;
-extern SyncConfig g_sync; // guarded by g_sync_mutex
 extern std::filesystem::path g_config_path;
 
 // ime_config_input.cpp：把用户选的行内预编辑样式写进 GlobalSettings。
@@ -218,14 +192,7 @@ void RefreshEffectiveTsfPreeditStyle();
 VoiceInputConfig SnapshotVoiceInput();
 bool IsValidCandidateSkinId(const std::string &skin);
 bool IsValidCandidateFixedBadgeStyle(const std::string &style);
-bool IsValidCandidateAiBadgeStyle(const std::string &style);
-bool IsValidSettingsWindowLinger(const std::string &linger);
-std::string AiAssistantTokenSlotKey(std::string_view provider);
-// 实现在 ime_config_services.cpp；声明与注释见 ime_config.h 的同名条目。
-bool SetConfiguredAiAssistantProviderValue(std::string_view provider, std::string_view field, const std::string &value);
 void RememberConfigWriteTime();
-// 记下 ai_providers.json 当前的修改时间。本进程自己保存注册表后调用，免得把自己的写入当成外部变更重载。
-void RememberProviderStoreWriteTime();
 
 // ime_config_toml.cpp
 std::string EscapeTomlBasicString(const std::string &value);
@@ -241,12 +208,6 @@ void ForEachTomlAssignment(const std::string &text, const TomlAssignmentVisitor 
 std::string MakeTomlAssignmentId(const std::string &section, const std::string &key);
 std::map<std::string, std::string> ParseTomlAssignments(const std::string &text);
 
-// ime_config_credentials.cpp
-bool IsCredentialKey(const std::string &key);
-// 凭证键的 TOML 字面量换成密文字面量；非凭证键、占位符和已加密的值原样返回。DPAPI 失败返回 nullopt。
-std::optional<std::string> ProtectCredentialLiteral(const std::string &key, const std::string &literal);
-void RevealStoredCredentials(toml::table &tbl);
-void ProtectPlaintextCredentials();
 
 // ime_config_template.cpp
 void RecoverLegacyAcpMangledConfig();

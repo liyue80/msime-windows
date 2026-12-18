@@ -50,10 +50,9 @@ VisualPtr BuildHelpPage(PageContext &context)
         section(L"快速上手", {L"安装输入法后，可以使用 Win + Space 快捷键切换到水杉输入法。默认是全拼输入法。"});
         section(
             L"基本功能",
-            {L"支持全拼输入，提供自动纠错、模糊拼音、云候选、AI 联想和整句联想。",
-             L"语音识别和 AI 联想需要自行填入 API 和 token。内测期间，将默认使用开发者个人的 api 和 "
-             L"token，仅供测试使用。云联想目前支持谷歌的云接口，请用户注意网络问题，需要时可在「高级」页设置网络代理。",
-             L"更多功能欢迎自由探索~"});
+            {L"支持全拼输入，提供自动纠错、模糊拼音、字母词、繁体输出、标点与状态切换等功能。",
+             L"语音识别在本机离线完成。模型、运行库和断句模型不随安装包分发，可在「语音输入」页下载，或在浏览器下载后导入；应用内下载较慢时可在「高级」页设置网络代理。",
+             L"界面固定使用内置 Fluent 外观，明暗跟随 Windows 应用主题。更多功能欢迎自由探索~"});
         auto card = std::make_shared<PaddedSection>(doc, Thickness{28.0f, 24.0f, 28.0f, 26.0f});
         // .default-ime-section { margin-top: 24px } collapses with the 18px below.
         page.AddRaw(card, 24.0f);

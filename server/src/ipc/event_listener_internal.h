@@ -17,7 +17,6 @@
 #include <utility>
 #include <vector>
 #include "ipc.h"
-#include "ipc/async_request_origin.h"
 #include "ipc/candidate_pages.h"
 #include "ipc/candidate_selection_policy.h"
 #include "ipc/candidate_text_policy.h"
@@ -39,17 +38,12 @@ template <typename... Args> int FanyIpcDiscardLogArgs(const Args &...);
 
 namespace event_listener_detail
 {
-void ClearJevSelection();
-void RefreshJevSelection();
-const std::string &JevSelectionWord();
-using AsyncRequestOrigin = FanyImeIpc::AsyncRequestOrigin;
 
 extern int g_authoritative_cn_mode;
 
 // 把界面线程记下的鼠标操作落到 candidate_ui.selection_started。工作线程每取一个任务先调一次，
 // 这样排在鼠标操作之前入队的异步结果也看得到它。
 void LatchCandidateUiInteraction();
-// 异步候选（云、AI、重排）能否改动当前列表：造词中或用户已开始选词时都不行。
 bool CanMergeAsyncCandidates();
 bool IsUiLessMode();
 void ApplyUiLessFromPacket(const FanyImeNamedpipeData &pipe_data);
@@ -65,10 +59,6 @@ void ForgetClientStatusSnapshot(uint64_t client_id);
 int RecallClientStatusSnapshot(uint64_t client_id);
 void PostCaretStateBadge(FanyImeUi::CaretStateBadge badge, int x, int y);
 
-void UpdateCloudInput(const std::string &input, uint64_t client_id = 0, uint64_t activation_epoch = 0);
-void UpdateAiInput(const std::string &identity, uint64_t client_id = 0, uint64_t activation_epoch = 0);
-AsyncRequestOrigin FindCloudRequestOrigin(const std::string &input, uint64_t generation);
-AsyncRequestOrigin FindAiRequestOrigin(const std::string &input, uint64_t generation);
 // 不属于当前候选列表的文字的输出形式：繁体字符集下做简转繁，简体下原样输出。这类文字包括
 // AI 上下文和按键原串。当前候选列表里的某条候选不要用它，用 CandidateOutputText；
 // 造词前缀用 creating_word.prefix_text。
@@ -87,15 +77,9 @@ std::string CandidateOutputText(const WordItem &item);
 std::vector<WordItem> WithTraditionalVariants(std::vector<WordItem> items);
 // 同 WithTraditionalVariants，字形取 character_set（"traditional" 或 "simplified"），不读配置。
 std::vector<WordItem> WithTraditionalVariantsFor(std::vector<WordItem> items, const std::string &character_set);
-// 当前候选列表是按繁体组的页时，给一条要插进列表的云或 AI 候选填上排序后的第一写法；否则原样返回
-// （规则见 FanyImeIpc::WithFirstTraditionalSpellingOf）。
-WordItem WithFirstTraditionalSpelling(WordItem item);
 // 当前造词已选部分（GlobalIme::composition.creating_word）的简体底词、显示文字与第一写法标记。
 // ShownCandidateCharacterSet 与第一段选中时不同，第一写法标记为 false，上屏按显示的文字拼接。
 FanyImeIpc::ChosenText CreatingWordChosenText();
-// 每个按键包到达时调用：记下它是否来自密码 / PIN 输入框，并在宿主或焦点会话变化时清空 AI 上下文。
-void NoteAiContextKeySource(uint64_t client_id, uint64_t activation_epoch, bool sensitive_field);
-void AppendAiContext(const std::string &committed_word);
 // current_output_text 是造词前缀的输出文字（creating_word.prefix_text），原样放进管道。
 std::wstring BuildCreateWordPipePayload(const std::string &remaining_raw_input_with_cases,
                                         const std::string &current_output_text);
@@ -104,9 +88,6 @@ std::wstring BuildCreateWordPipePayload(const std::string &remaining_raw_input_w
 void EnsureCandidatePageReady();
 std::wstring BuildUiLessCandidatePageW();
 void RefreshCandidatePageUi(bool show_window);
-// 异步来源（重排、云/AI）的结果：重新组页并立即请求显示。不设合并窗口、不限帧数，
-// 调用方只在可见内容真的变了时才来，内容没变的回包在调用方就返回了。
-void RefreshCandidatePageUiAsync();
 // 已经静默发布过重建页（PrepareCandidateList）时，异步来源用它请求把那一页画出来。
 void RequestShowCandidateWindowDeferred();
 
@@ -224,17 +205,6 @@ void ClearState();
 void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_epoch, int forced_index_in_page = -1,
                          bool count_first_word = true, bool resolve_live_page = false);
 void WaitForCandidateRenderSync(UINT keycode);
-void ApplyCloudCandidate(const std::string &candidate, const std::string &pinyin, uint64_t generation,
-                         const std::optional<metasequoia::OnlineQuery> &query);
-void ApplyRescoredOrder();
-// 用当前会话状态重查一次候选，保留只活在 series cache 里的云/AI 候选；首屏没变就不请求重画，
-// 但内部列表仍会更新（翻页要读到新结果）。调用方负责前置守卫（选词中/造词/子页、owner 有效性）。
-// 返回是否请求了新的首屏帧。
-bool RequeryCandidatesPreservingOnline(const FanyImeIpc::CandidateUiOwner &owner);
-// 组合边界（提交、隐藏、清理）重置重排重查额度；同一串重新输入时不得继承上一段用掉的次数。
-void ResetRescoreRequeryBudget();
-void ApplyAiCandidate(const std::string &candidate, const std::string &identity, uint64_t generation,
-                      const std::optional<metasequoia::OnlineQuery> &query);
 // 高亮候选为纯 ASCII 英文词时，停靠在候选窗旁的 DR Dict 弹窗显示哪个词：高亮词的小写形式；不该显示时为空。
 // 组页时随页面快照发给界面线程，由它连同候选卡片的位置交给 DrDictDock。
 // permanent：造词模式里亲手造的词，直接正式入库；其余落库（整句、云联想、AI）按临时自动新词处理。

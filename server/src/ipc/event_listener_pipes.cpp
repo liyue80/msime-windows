@@ -18,7 +18,6 @@
 #include "window/window_hook.h"
 #include "watchdog/watchdog_protocol.h"
 #include "log/candidate_diag_log.h"
-#include "statistics/stats_pipe.h"
 #include "voice-input/voice_input_service.h"
 #include <cwchar>
 
@@ -294,11 +293,6 @@ void WakeNamedPipeListenersForShutdown()
     WakePipeListener(FANY_IME_AUX_NAMED_PIPE);
     WakePipeListener(FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE);
     WakePipeListener(FANY_IME_VOICE_CONTROL_NAMED_PIPE);
-    // The statistics listener blocks in ConnectNamedPipe on a PIPE_WAIT
-    // instance just like the others, but its name carries the session id.
-    // Without this wake a Server that never saw a statistics client would hang
-    // in stats_pipe_listener.join() forever.
-    WakePipeListener(MsimeStats::BuildStatsPipeName(MsimeStats::CurrentStatsSessionId()).c_str());
 }
 } // namespace event_listener_detail
 
@@ -854,12 +848,6 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
             SendToTsfWorkerThreadClientViaNamedpipe(
                 hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::PunctuationLockChanged,
                 FormatPunctuationLockWorkerPayload());
-            SendToTsfWorkerThreadClientViaNamedpipe(
-                hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::StatisticsEnabledChanged,
-                GetConfiguredStatisticsEnabled() ? L"1" : L"0");
-            SendToTsfWorkerThreadClientViaNamedpipe(
-                hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::AiContextUploadChanged,
-                GetConfiguredAiAssistant().enabled ? L"1" : L"0");
         }
     }
 
@@ -969,18 +957,17 @@ void AuxPipeEventListenerLoopThread()
                 }
                 else if (message == L"StopServerForBackup")
                 {
-                    // A user-data import is about to replace config, statistics, skins
-                    // and models. kStopExitCode makes the Watchdog exit with us instead
+                    // A user-data import is about to replace config and models.
+                    // kStopExitCode makes the Watchdog exit with us instead
                     // of relaunching, so the settings process can apply files without a
                     // writer on the other end.
                     ExitProcess(WatchdogProtocol::kStopExitCode);
                 }
-                else if (message == L"ConfigChanged" || message == L"InputSchemeChanged" ||
-                         message == L"CandidateSkinRefresh")
+                else if (message == L"ConfigChanged" || message == L"InputSchemeChanged")
                 {
                     const UINT configMessage =
                         message == L"InputSchemeChanged" ? WM_APPLY_IME_INPUT_SCHEME : WM_APPLY_IME_CONFIG;
-                    const WPARAM configWParam = message == L"CandidateSkinRefresh" ? 1 : 0;
+                    const WPARAM configWParam = 0;
                     const HWND candidateWindow = ::global_hwnd;
                     if (candidateWindow && IsWindow(candidateWindow))
                     {

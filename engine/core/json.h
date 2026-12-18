@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace neural::json
+namespace metasequoia::json
 {
 
 struct Value
@@ -461,4 +461,4 @@ inline Value parse(const std::string &text)
     return detail::Parser(text).parse();
 }
 
-} // namespace neural::json
+} // namespace metasequoia::json

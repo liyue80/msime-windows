@@ -12,17 +12,10 @@
 
 namespace FanyImeIpc
 {
-// 普通候选的来源：云候选与 AI 候选以外的本地候选。
-constexpr bool IsOrdinaryCandidateSource(CandidateSource source) noexcept
+// 所有现存候选来源都是本地候选。
+constexpr bool IsOrdinaryCandidateSource(CandidateSource) noexcept
 {
-    switch (source)
-    {
-    case CandidateSource::CloudSuggestion:
-    case CandidateSource::AiSuggestion:
-        return false;
-    default:
-        return true;
-    }
+    return true;
 }
 
 namespace detail

@@ -55,21 +55,4 @@ struct FrequencyAdjustmentOptions
     int linear_step = 1;
 };
 
-// Immutable description of the current composition for asynchronous providers. Frontends copy
-// this value into a request and return it unchanged with the result; InputSession revalidates it
-// against the live composition before changing candidates.
-struct OnlineQuery
-{
-    SchemeType scheme = SchemeType::Quanpin;
-    std::uint64_t generation = 0;
-    std::string identity;
-    std::string query_text;
-    std::string cache_key;
-    std::vector<std::string> pinyin_segments;
-    bool cloud_eligible = false;
-    bool ai_eligible = false;
-    // Appended to retain source compatibility with older aggregate initializers.
-    std::uint64_t session_id = 0;
-};
-
 } // namespace metasequoia

@@ -38,14 +38,6 @@ inline VariantExpansion VariantExpansionFor(const WordItem &item)
     case CandidateSource::Database:
     case CandidateSource::UserDatabase:
         return VariantExpansion::AllSpellings;
-    case CandidateSource::Generated:
-    case CandidateSource::Fallback:
-    case CandidateSource::NeuralDesktop:
-    case CandidateSource::NeuralKeyboard:
-    case CandidateSource::Collocation:
-    case CandidateSource::CloudSuggestion:
-    case CandidateSource::AiSuggestion:
-        return VariantExpansion::FirstSpelling;
     default:
         return VariantExpansion::Unchanged;
     }
@@ -95,8 +87,6 @@ inline std::unordered_map<std::string, std::string> SpellingOwners(
 inline std::optional<std::string> RememberedSpellingFor(const WordItem &item,
                                                         const RememberedSpellingLookup &remembered)
 {
-    if (item.source == CandidateSource::CloudSuggestion || item.source == CandidateSource::AiSuggestion)
-        return std::nullopt;
     const std::string key = VariantChoiceKeyOf(item);
     if (key.empty() || !remembered)
         return std::nullopt;
@@ -300,29 +290,4 @@ struct CandidateSpellingSettings
 
 };
 
-/**
- * 给一条云或 AI 候选填上排序后的第一写法，插进列表的项与插入前判定用的探针都由它填。
- * 按 ShouldConvertCandidateTextToTraditional 不做简转繁时（简体字形）原样返回；
- * 没有写法时也原样返回。不查写法记录。
- */
-inline WordItem WithFirstTraditionalSpellingOf(WordItem item, const CandidateSpellingSettings &settings)
-{
-    if (!ShouldConvertCandidateTextToTraditional(settings.traditional_character_set))
-        return item;
-    auto spelled = ExpandTraditionalVariants({item}, settings.index, settings.region, NoRememberedSpellings());
-    return spelled.empty() ? item : std::move(spelled.front());
-}
-
-/**
- * 一条云或 AI 候选（底词 word、拼音 pinyin、来源 source）该不该插进当前列表 items：按 settings 填好它插入后的
- * 第一写法（方案取 settings.scheme），列表里已有同一底词、或已有项显示同一种写法时为假。候选不查写法记录；
- * 列表里的项按各自的 output_text 比。
- */
-inline bool ShouldInsertAsyncCandidate(const std::vector<WordItem> &items, const std::string &pinyin,
-                                       const std::string &word, CandidateSource source,
-                                       const CandidateSpellingSettings &settings)
-{
-    WordItem candidate(pinyin, word, 0, source);
-    return !ListsWordOrSpellingOf(items, WithFirstTraditionalSpellingOf(std::move(candidate), settings));
-}
 } // namespace FanyImeIpc

@@ -28,9 +28,6 @@ std::vector<WordItem> QuanpinEngine::query(const QueryRequest &request)
         return {};
     }
 
-    dictionary_.set_sentence_association(request.sentence_association);
-    dictionary_.set_rescoring_context(request.rescoring_context);
-    dictionary_.set_prefix_completion(request.prefix_completion);
     return dictionary_.query(request.raw_input, request.segmentation, autocorrect_types_from_request(request),
                              request.fuzzy_pinyin);
 }
@@ -99,11 +96,6 @@ int QuanpinEngine::insert_word_to_series_cache(const QueryRequest &request, cons
                                                    autocorrect_types_from_request(request), word, source);
 }
 
-std::string QuanpinEngine::search_sentence_from_ime_engine(const std::string &user_pinyin)
-{
-    return dictionary_.search_sentence_from_ime_engine(user_pinyin);
-}
 
 void QuanpinEngine::reset_state() { dictionary_.reset_state(); }
 void QuanpinEngine::reset_cache() { dictionary_.reset_cache(); }
-void QuanpinEngine::reset_sentence_cache() { dictionary_.reset_sentence_cache(); }

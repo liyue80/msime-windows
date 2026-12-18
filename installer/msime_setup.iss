@@ -149,19 +149,6 @@ Source: "{#MySourceRoot}\server_exe\*"; \
     DestDir: "{commonpf64}\metasequoiaime\server"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
 
-; 内置皮肤的出厂清单（开关与完整外观）每次安装都整份覆盖：用户技术上能改，但不建议，升级会冲掉改动。
-; 单独暂存在 default_skins，不经 app_data：skins 整个目录是用户数据，卸载时不删。
-Source: "{#MySourceRoot}\default_skins\*"; \
-    DestDir: "{code:GetDataDir}\skins\default"; \
-    Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
-
-; 仓库 skins\ 下的外部皮肤，同名目录整目录覆盖。用户机器上的同名皮肤和随包的不一样时，
-; PrepareToInstall 里的 BackupChangedBundledSkins 先把它改名成 <id>.bak 再复制。
-Source: "{#MySourceRoot}\bundled_skins\*"; \
-    DestDir: "{code:GetDataDir}\skins"; \
-    Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
-Source: "{#MySourceRoot}\bundled_skins.manifest"; Flags: dontcopy
-
 #ifdef LightPackage
 ; 轻量包只覆盖设置窗口的图片资源，不带词库和出厂配置。
 Source: "{#MySourceRoot}\app_data\assets\settings\*"; \
@@ -236,9 +223,6 @@ var
   DataDirValue: String;
   PreviousDataDir: String;
   DataDirPage: TInputDirWizardPage;
-  NetworkPage: TInputOptionWizardPage;
-  CloudCandidatesIndex: Integer;
-  UserConfigExistedBeforeInstall: Boolean;
   DataDirAdoptedEmpty: Boolean;
 
 // VC 运行库不随包分发：它是系统级共享组件，安装器不该替用户装。缺了它 Server 直接
@@ -612,7 +596,7 @@ begin
     wpLicense,
     '选择数据位置',
     '输入法数据存放在哪里',
-    '请选择输入法数据（词库、配置、皮肤）的存放位置。',
+    '请选择输入法数据（词库、配置和本机语音模型）的存放位置。',
     True,
     'metasequoiaime'
   );
@@ -620,31 +604,68 @@ begin
   DataDirPage.Values[0] := ResolvePreviousDataDir;
   DataDirPage.Buttons[0].OnClick := @DataDirBrowseClick;
 
-#ifndef LightPackage
-  NetworkPage := CreateInputOptionPage(
-    DataDirPage.ID,
-    '联网功能',
-    '选择安装后哪些功能可以联网',
-    '拼音切分、候选排序和词频学习全部在本机完成，不联网。' + #13#10 +
-    '下面这一项是唯一一个装完就会生效的联网功能。AI 联想和语音输入都需要你自己填入 API token 之后才会发出任何请求。' + #13#10#13#10 +
-    '安装后随时可以在「设置 → 输入」里改变这个选择。',
-    False,
-    False
-  );
-  CloudCandidatesIndex := NetworkPage.Add(
-    '启用云候选：输入过程中把当前正在输入的拼写通过 HTTPS 发送给 Google 的 input-tools 服务' +
-    '（inputtools.google.com），换回一条额外候选。已上屏的文本、词库内容和学习到的词频都不会发送。');
-  NetworkPage.Values[CloudCandidatesIndex] := True;
-#endif
 end;
 
-#include "cloud_choice.iss"
-
-function ShouldSkipPage(PageID: Integer): Boolean;
+{ 升级换目录时，旧配置会迁移到新目录；迁移前检查冲突。}
+function UserConfigExistsBeforeInstall: Boolean;
 begin
-  Result := False;
-  if (NetworkPage <> nil) and (PageID = NetworkPage.ID) then
-    Result := UserConfigExistsBeforeInstall;
+  Result := FileExists(UserConfigPath);
+  if (not Result) and
+     (CompareText(GetDataDir(''), ResolvePreviousDataDir) <> 0) then
+    Result := FileExists(AddBackslash(ResolvePreviousDataDir) + 'config.toml');
+end;
+
+function SameFileContent(const A, B: String): Boolean;
+begin
+  try
+    Result := CompareText(GetSHA256OfFile(A), GetSHA256OfFile(B)) = 0;
+  except
+    Result := False;
+  end;
+end;
+
+function MigratedFileConflicts(const OldDir, NewDir, FileName: String): Boolean;
+begin
+  Result :=
+    FileExists(AddBackslash(OldDir) + FileName) and
+    FileExists(AddBackslash(NewDir) + FileName) and
+    (not SameFileContent(AddBackslash(OldDir) + FileName, AddBackslash(NewDir) + FileName));
+end;
+
+{ 迁移前先检查冲突。迁移时再次检查，防止目录内容在停机期间改变。
+  两份内容相同说明上次迁移已经复制过去、只是没删掉源文件，重试时不算冲突。}
+function ConfigMigrationProblem(const OldDir, NewDir: String): String;
+begin
+  Result := '';
+  if (OldDir = '') or (CompareText(OldDir, NewDir) = 0) or
+     (not DirExists(OldDir)) then
+    Exit;
+  if MigratedFileConflicts(OldDir, NewDir, 'config.toml') then
+    Result := '目标数据目录已有 config.toml，不能覆盖原有配置。请选择其他数据目录。';
+end;
+
+{ 冲突检查通过后两份还同时存在，只能是上次迁移留下的相同副本，删掉源文件再搬。}
+procedure DropMigratedCopy(const OldDir, NewDir, FileName: String);
+begin
+  if FileExists(AddBackslash(OldDir) + FileName) and
+     FileExists(AddBackslash(NewDir) + FileName) then
+    DeleteFile(AddBackslash(OldDir) + FileName);
+end;
+
+procedure DropMigratedConfigCopy(const OldDir, NewDir: String);
+begin
+  DropMigratedCopy(OldDir, NewDir, 'config.toml');
+end;
+
+function ConfigMigrationFailure(const OldDir, NewDir: String): String;
+begin
+  Result := '';
+  if FileExists(AddBackslash(OldDir) + 'config.toml') and
+     (not FileExists(AddBackslash(NewDir) + 'config.toml')) then
+    Result :=
+      '无法把用户配置从 ' + OldDir + ' 移动到 ' + NewDir + '。' + #13#10 +
+      '请确认输入法相关进程已全部退出、目标磁盘可写，然后重试安装。' + #13#10 +
+      '你的配置仍留在 ' + OldDir + '，本次安装没有改动它。';
 end;
 
 procedure LaunchInstalledComponents;
@@ -786,17 +807,6 @@ begin
     (CompareText(FileName, 'msime_user.db-journal') = 0);
 end;
 
-function IsUserStatisticsDatabase(const FileName: String): Boolean;
-begin
-  { 输入统计库和用户词库同一条理由：Server 打开它时会留下 sidecar，只搬主库会丢掉
-    最后一次写入。这个库默认不建（统计开关关闭），建了之后就只有用户自己能重建它的内容。}
-  Result :=
-    (CompareText(FileName, 'stats.db') = 0) or
-    (CompareText(FileName, 'stats.db-wal') = 0) or
-    (CompareText(FileName, 'stats.db-shm') = 0) or
-    (CompareText(FileName, 'stats.db-journal') = 0);
-end;
-
 function IsUserConfigFile(const FileName: String): Boolean;
 begin
   { config.toml 是用户配置，config.base.toml 是上次合并用的模板基线：
@@ -806,28 +816,9 @@ begin
     (CompareText(FileName, 'config.base.toml') = 0);
 end;
 
-function IsUserSkinDirectory(const FileName: String): Boolean;
+function IsUserModelsDirectory(const FileName: String): Boolean;
 begin
-  { 外部皮肤在 %LOCALAPPDATA%\metasequoiaime\skins，升级安装不得清掉。}
-  Result := CompareText(FileName, 'skins') = 0;
-end;
-
-function IsUserSyncStateFile(const FileName: String): Boolean;
-begin
-  { sync_state.json 存着本机的同步设备标识。丢了它，这台机器在云端会变成一台新设备，
-    旧快照虽然还在但设置页里对不上号，用户会以为数据没了。它没有出厂副本可回退。}
-  Result := CompareText(FileName, 'sync_state.json') = 0;
-end;
-
-function IsCollocationModelDirectory(const FileName: String): Boolean;
-begin
-  { octagram 语法模型包（目录首项为推荐包万象）在 <数据目录>\models\<id>，是设置页按需下载的
-    约 390MB，安装包不携带，
-    也不是每次安装都会重写的东西。神经整句效果档模型同样按需下载在 models\neural-desktop（旧版 model-v1
-    的文件也在那里，新版下载前继续用）。这份名单的语义恰好是「升级保留、卸载删除」——
-    IsPreservedAppDataItem 只被 CleanAppDataExceptUserFiles（覆盖安装）与 RemoveDataDir
-    （卸载/换目录）读——所以归这里，不能进 IsRuntimeAppDataItem：后者两条路径都删，
-    覆盖安装会把模型一并清掉，用户得重下一次。}
+  { 本机语音离线模型等按需下载内容在 models 下，升级保留、卸载删除。}
   Result := CompareText(FileName, 'models') = 0;
 end;
 
@@ -837,11 +828,8 @@ begin
     没有它的数据目录就不再被认作我们建的，后续的清理和卸载都会跳过。}
   Result :=
     IsUserDatabaseFile(FileName) or
-    IsUserStatisticsDatabase(FileName) or
     IsUserConfigFile(FileName) or
-    IsUserSkinDirectory(FileName) or
-    IsUserSyncStateFile(FileName) or
-    IsCollocationModelDirectory(FileName) or
+    IsUserModelsDirectory(FileName) or
     (CompareText(FileName, DataDirMarkerName) = 0);
 end;
 
@@ -851,13 +839,9 @@ end;
 function IsShippedAppDataItem(const FileName: String): Boolean;
 begin
   Result :=
-    (CompareText(FileName, 'pinyin.txt') = 0) or
-    (CompareText(FileName, 'dict_pinyin.dat') = 0) or
     (CompareText(FileName, 'msime.db') = 0) or
     (CompareText(FileName, 'dictionary-manifest.json') = 0) or
     (CompareText(FileName, 'others.db') = 0) or
-    (CompareText(FileName, 'sentence-model.safetensors') = 0) or
-    (CompareText(FileName, 'chinese-ime-lm-NOTICE.md') = 0) or
     (CompareText(FileName, 'config.default.toml') = 0) or
     (CompareText(FileName, 'assets') = 0);
 end;
@@ -889,16 +873,21 @@ end;
   由 DeleteKnownAppDataDir 只删输入法自己写进去的部分。log\、webview2\ 等只会出现在
   历史默认位置，那里整个目录归我们，不必列。}
 { 旧版随包装进数据目录根下、现已不再分发的条目。留在名单里，覆盖安装与卸载才会继续清掉它们。
-  神经整句效果档模型改为设置页按需下载到 models\neural-desktop\（归 IsCollocationModelDirectory 保留）。
   html\webview2\ 是旧版 WebView2 界面的页面，界面改由 Direct2D 绘制后不再分发；设置窗口
-  用到的图片改装在 assets\settings\。词格语言模型 sc.lm 及其授权声明不再随包发布（约 24 MB，
-  几乎压不动），改由设置页按需下载到 models\language-model\（随 models 整目录升级保留）。}
+  用到的图片改装在 assets\settings\。旧统计、同步状态、AI 配置和皮肤不再使用，统一清理。}
 function IsRetiredAppDataItem(const FileName: String): Boolean;
 begin
   Result :=
     (CompareText(FileName, 'sentence-model-desktop.safetensors') = 0) or
     (CompareText(FileName, 'sc.lm') = 0) or
     (CompareText(FileName, 'libime-lm-NOTICE.md') = 0) or
+    (CompareText(FileName, 'stats.db') = 0) or
+    (CompareText(FileName, 'stats.db-wal') = 0) or
+    (CompareText(FileName, 'stats.db-shm') = 0) or
+    (CompareText(FileName, 'stats.db-journal') = 0) or
+    (CompareText(FileName, 'sync_state.json') = 0) or
+    (CompareText(FileName, 'ai_providers.json') = 0) or
+    (CompareText(FileName, 'skins') = 0) or
     (CompareText(FileName, 'html') = 0) or
     (CompareText(FileName, 'helpcodes') = 0) or
     (CompareText(FileName, 'radical') = 0) or
@@ -918,42 +907,6 @@ begin
   Result := IsShippedAppDataItem(FileName) or IsRuntimeAppDataItem(FileName) or IsRetiredAppDataItem(FileName);
 end;
 
-{ 旧版把模型随包装在数据目录根下，现在改由设置页按需下载，Server 只认 models\<ModelDir>\。
-  根下那份和设置页下载的是同一个发布文件，在清理把它当退役文件删掉之前挪过去，升级用户就不用重下
-  （下载走 GitHub，不少用户连不上）。校验和对不上、或新位置已有文件时什么都不做，留给清理删。
-  NoticeName 是旧版随包的授权声明，挪成新位置的 NOTICE.md，和设置页下载落位的布局一致。}
-procedure AdoptRetiredModel(const FileName, ModelDir, NoticeName, ExpectedSha256: String);
-var
-  OldPath, NewDir, NewPath, OldNotice, NewNotice: String;
-begin
-  OldPath := AddBackslash(GetDataDir('')) + FileName;
-  NewDir := AddBackslash(GetDataDir('')) + 'models\' + ModelDir;
-  NewPath := AddBackslash(NewDir) + FileName;
-  if (not FileExists(OldPath)) or FileExists(NewPath) then
-    exit;
-  try
-    if CompareText(GetSHA256OfFile(OldPath), ExpectedSha256) <> 0 then
-    begin
-      Log('Retired ' + FileName + ' does not match its release; leaving it to cleanup.');
-      exit;
-    end;
-  except
-    Log('Cannot hash retired ' + FileName + ': ' + GetExceptionMessage);
-    exit;
-  end;
-  if not (ForceDirectories(NewDir) and RenameFile(OldPath, NewPath)) then
-  begin
-    Log('Could not move retired ' + FileName + ' to ' + NewPath);
-    exit;
-  end;
-  Log('Moved retired ' + FileName + ' to ' + NewPath);
-  if NoticeName = '' then
-    exit;
-  OldNotice := AddBackslash(GetDataDir('')) + NoticeName;
-  NewNotice := AddBackslash(NewDir) + 'NOTICE.md';
-  if FileExists(OldNotice) and (not FileExists(NewNotice)) then
-    RenameFile(OldNotice, NewNotice);
-end;
 
 function InitializeUninstall(): Boolean;
 begin
@@ -991,7 +944,7 @@ var
   SettingsWindow: HWND;
   WaitedMs: Integer;
 begin
-  // 设置窗口关闭后可能只是隐藏，进程按 appearance.settings_window_linger 继续驻留。
+  // 设置窗口关闭后可能尚未退出，这里先请它收尾再强杀兜底。
   // 覆盖安装要删掉整个 server 目录，所以这里必须把它请走：先投 kQuitSettings
   // 让它自己收尾（Server 已被强杀，没人替我们发这条消息了），再强杀兜底。
   SettingsWindow := FindWindowByClassName('{#MySettingsWindowClass}');
@@ -1166,8 +1119,7 @@ begin
 end;
 
 { 不独占的数据目录里删一个名单上的子目录。名字通用的几个只删我们写进去的内容，
-  目录空了才删掉它：用户自己恰好也有一个 assets、html、logs 或 skins 文件夹时不能跟着没了。
-  skins 里分不清哪些是外部皮肤、哪些是别人的东西，宁可留下。}
+  目录空了才删掉它：用户自己恰好也有一个 assets、html 或 logs 文件夹时不能跟着没了。}
 procedure DeleteKnownAppDataDir(const ItemPath, FileName: String);
 begin
   if CompareText(FileName, 'skins') = 0 then
@@ -1474,6 +1426,17 @@ begin
   end;
 end;
 
+{ 旧版整句模型与搭配模型目录已不再使用，升级时清理 models 下对应的旧目录。 }
+procedure RemoveRetiredModelData;
+var
+  ModelsDir: String;
+begin
+  ModelsDir := AddBackslash(GetDataDir('')) + 'models';
+  TryDeleteTree(AddBackslash(ModelsDir) + 'neural-desktop');
+  TryDeleteTree(AddBackslash(ModelsDir) + 'language-model');
+  TryDeleteTree(AddBackslash(ModelsDir) + 'neural-keyboard');
+end;
+
 { 用户改了数据目录：把上一处的用户数据搬过来。只搬真正属于用户、装不回来的东西——
   词库主体和界面资源都会由本次安装重新写入新目录。
   用 robocopy 而不是 RenameFile：跨盘移动目录时 MoveFile 会直接失败。}
@@ -1498,8 +1461,7 @@ begin
     ExpandConstant('{sys}\robocopy.exe'),
     '"' + RemoveBackslashUnlessRoot(OldDir) + '" "' + RemoveBackslashUnlessRoot(NewDir) + '" ' +
     'msime_user.db msime_user.db-wal msime_user.db-shm msime_user.db-journal ' +
-    'stats.db stats.db-wal stats.db-shm stats.db-journal ' +
-    'config.toml config.base.toml sync_state.json ' +
+    'config.toml config.base.toml ' +
     '/MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
     '',
     SW_HIDE,
@@ -1507,20 +1469,7 @@ begin
     ResultCode
   ) and (ResultCode < 8);
 
-  { 外部皮肤是用户自己放进来的，同样搬走。}
-  if DirExists(AddBackslash(OldDir) + 'skins') then
-    Moved :=
-      Exec(
-        ExpandConstant('{sys}\robocopy.exe'),
-        '"' + AddBackslash(OldDir) + 'skins" "' + AddBackslash(NewDir) + 'skins" ' +
-        '/E /MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
-        '',
-        SW_HIDE,
-        ewWaitUntilTerminated,
-        ResultCode
-      ) and (ResultCode < 8) and Moved;
-
-  { 下载的 octagram 语法模型包也搬走，否则留在旧目录里随 RemoveDataDir 一起删掉，用户得重下。}
+  { 本机语音模型也搬走，否则留在旧目录里随 RemoveDataDir 一起删掉，用户得重下。}
   if DirExists(AddBackslash(OldDir) + 'models') then
     Moved :=
       Exec(
@@ -1556,115 +1505,6 @@ begin
   RemoveDataDir(OldDir);
 end;
 
-function CountFilesUnder(const Directory: String): Integer;
-var
-  FindRec: TFindRec;
-begin
-  Result := 0;
-  if FindFirst(AddBackslash(Directory) + '*', FindRec) then
-  begin
-    try
-      repeat
-        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
-        begin
-          if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
-            Result := Result + CountFilesUnder(AddBackslash(Directory) + FindRec.Name)
-          else
-            Result := Result + 1;
-        end;
-      until not FindNext(FindRec);
-    finally
-      FindClose(FindRec);
-    end;
-  end;
-end;
-
-{ 数据目录里的同名皮肤与随包的文件集合、内容完全一致时返回 True。
-  清单每行「id|相对路径|sha256」，由 Prepare-PackageFiles.ps1 按 id 分组写出。}
-function SkinMatchesBundle(const SkinDir, Id: String; const Lines: TArrayOfString): Boolean;
-var
-  Index, P, Expected: Integer;
-  Rest, FilePath: String;
-begin
-  Result := False;
-  Expected := 0;
-  for Index := 0 to GetArrayLength(Lines) - 1 do
-  begin
-    P := Pos('|', Lines[Index]);
-    if (P = 0) or (Copy(Lines[Index], 1, P - 1) <> Id) then
-      continue;
-    Rest := Copy(Lines[Index], P + 1, Length(Lines[Index]));
-    P := Pos('|', Rest);
-    if P = 0 then
-      exit;
-    Expected := Expected + 1;
-    FilePath := AddBackslash(SkinDir) + Copy(Rest, 1, P - 1);
-    if not FileExists(FilePath) then
-      exit;
-    try
-      if CompareText(GetSHA256OfFile(FilePath), Copy(Rest, P + 1, Length(Rest))) <> 0 then
-        exit;
-    except
-      exit;
-    end;
-  end;
-  { 多出来的文件也算改过：整目录覆盖不会删它们，留着就和随包的不是一个皮肤了。}
-  Result := CountFilesUnder(SkinDir) = Expected;
-end;
-
-{ 覆盖随包皮肤之前，把用户机器上内容不同的同名目录改名成 <id>.bak；
-  已经有 .bak 就用 <id>.2.bak、<id>.3.bak……，不覆盖上一次的备份——那可能正是用户改过的版本。
-  内容一样的不备份，否则每次升级都会多一份一模一样的 .bak。Server 扫描皮肤时跳过 .bak 目录。}
-function BackupChangedBundledSkins: String;
-var
-  Lines: TArrayOfString;
-  Index, P, N: Integer;
-  Id, LastId, SkinsDir, SkinDir, BackupDir: String;
-begin
-  Result := '';
-  ExtractTemporaryFile('bundled_skins.manifest');
-  if not LoadStringsFromFile(ExpandConstant('{tmp}\bundled_skins.manifest'), Lines) then
-  begin
-    Result := '无法读取随包皮肤清单，安装文件可能不完整。';
-    exit;
-  end;
-  SkinsDir := AddBackslash(GetDataDir('')) + 'skins';
-  LastId := '';
-  for Index := 0 to GetArrayLength(Lines) - 1 do
-  begin
-    P := Pos('|', Lines[Index]);
-    if P = 0 then
-      continue;
-    Id := Copy(Lines[Index], 1, P - 1);
-    if Id = LastId then
-      continue;
-    LastId := Id;
-    SkinDir := AddBackslash(SkinsDir) + Id;
-    if not DirExists(SkinDir) then
-      continue;
-    if SkinMatchesBundle(SkinDir, Id, Lines) then
-    begin
-      Log('Bundled skin ' + Id + ' is unchanged; no backup needed.');
-      continue;
-    end;
-    BackupDir := SkinDir + '.bak';
-    N := 2;
-    while DirExists(BackupDir) or FileExists(BackupDir) do
-    begin
-      BackupDir := AddBackslash(SkinsDir) + Id + '.' + IntToStr(N) + '.bak';
-      N := N + 1;
-    end;
-    if not RenameFile(SkinDir, BackupDir) then
-    begin
-      Result :=
-        '无法备份皮肤目录 ' + SkinDir + '。' + #13#10 +
-        '请关闭正在打开该目录或其中图片的程序后重试安装。';
-      exit;
-    end;
-    Log('Backed up skin ' + SkinDir + ' to ' + BackupDir);
-  end;
-end;
-
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   DataDirProblem: String;
@@ -1681,10 +1521,6 @@ begin
     Result := '数据目录 ' + GetDataDir('') + ' 不可用：' + DataDirProblem;
     exit;
   end;
-#ifndef LightPackage
-  { 静默安装也必须在最终目录确定后、配置迁移前检查。}
-  UserConfigExistedBeforeInstall := UserConfigExistsBeforeInstall;
-#endif
   { 迁移会往目录里搬文件，所以要在那之前记下它是不是空着被接手的。}
   DataDirAdoptedEmpty :=
     OwnsDataDirExclusively(GetDataDir('')) or DirectoryIsEmpty(GetDataDir(''));
@@ -1711,21 +1547,7 @@ begin
     Result := DataDirProblem;
     exit;
   end;
-  { 迁移之后再备份：换了数据目录时，要比对的是已经搬到新目录的皮肤。}
-  DataDirProblem := BackupChangedBundledSkins;
-  if DataDirProblem <> '' then
-  begin
-    Result := DataDirProblem;
-    exit;
-  end;
-  { 轻量包不清根目录，但新 Server 同样只认 models\ 下的位置，所以两种包都要挪。
-    哈希分别对应 neural-model/lock.json 的 retired（model-v1 效果档）和 language-model/lock.json，
-    installer/tests/retired-models.ps1 核对。效果档现在是 rerank-v2，落位文件名不同；挪过去的 v1 仍能
-    继续用，设置页显示「有新版本」，下载新版后由下载器删掉它。}
-  AdoptRetiredModel('sentence-model-desktop.safetensors', 'neural-desktop', '',
-    '0a6ecba69bf1d39c7eb49549c716477dd6c03fdf05757773e1f50435262fb469');
-  AdoptRetiredModel('sc.lm', 'language-model', 'libime-lm-NOTICE.md',
-    '3588b3942c8fd62e1a6bd3bae8c7cadc0faf928c175b245224ed475862218387');
+  RemoveRetiredModelData;
 #ifdef LightPackage
   { 轻量包不替换词库：只清设置窗口图片资源和 Server/TSF，保留本机 msime.db 等。
     旧版留下的 html（WebView2 页面）也一并清掉。}
@@ -1803,8 +1625,6 @@ procedure CurStepChanged(CurStep: TSetupStep);begin
       'MetasequoiaImeWatchdog'
     );
 #ifndef LightPackage
-    { 偏好写入放在最后：它失败只弹提示，不能挡住上面这些必需步骤。}
-    ApplyNetworkChoiceToUserConfig;
 #endif
     { TSF 的语言配置要以原用户身份装进键盘列表：提权进程的 HKCU 指向管理员账户，写进去当前用户
       看不到（见 server/src/settings/input_method_install.h）。放在最后，失败也不影响装好的文件。}

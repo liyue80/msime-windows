@@ -8,7 +8,7 @@ enum class VoiceNoticeKind
 {
     // 出错了，只给「知道了」。
     Error,
-    // 缺配置（没填 Token、本地模型没下载），多一个「打开设置」直达语音输入页。
+    // 缺本机模型，多一个「打开设置」直达语音输入页。
     SettingsNeeded,
 };
 

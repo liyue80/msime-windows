@@ -30,8 +30,6 @@ void remove_consumed_leading_separators(std::string &raw_input, std::string &raw
     raw_input_with_cases.erase(0, count);
 }
 
-constexpr size_t kMaxLearnedSentenceSyllables = 7;
-
 size_t count_han_chars(const std::string &text)
 {
     size_t count = 0;
@@ -74,7 +72,6 @@ unsigned autocorrect_mask_from_request(const QueryRequest &request)
 void InputSession::handle_engine_key(ImeKeyCode vk, ImeModifierMask modifiers_down, ImeCharacter wch)
 {
     engine_.handle_key(vk, modifiers_down, wch);
-    online_requests_.invalidate();
     refresh_prefix_candidates();
 }
 
@@ -102,14 +99,6 @@ void InputSession::reset_cache()
     engine_.reset_cache();
     if (canonical_phrase_engine_)
         canonical_phrase_engine_->reset_cache();
-    prefix_query_input_.clear();
-}
-
-void InputSession::reset_sentence_cache()
-{
-    engine_.reset_sentence_cache();
-    if (canonical_phrase_engine_)
-        canonical_phrase_engine_->reset_sentence_cache();
     prefix_query_input_.clear();
 }
 
@@ -188,16 +177,6 @@ int InputSession::store_user_phrase_from_canonical_pinyin(std::string pinyin, st
     return canonical_phrase_engine_->create_word_from_canonical_pinyin(std::move(pinyin), std::move(word), permanent);
 }
 
-std::optional<std::string> InputSession::learn_sentence_candidate(const WordItem &selected)
-{
-    const std::string canonical = normalize_canonical_pinyin_for_word(selected.canonical_pinyin, selected.word);
-    if (canonical.empty() || quanpin::split_segments(canonical).size() > kMaxLearnedSentenceSyllables)
-        return std::nullopt;
-    if (store_user_phrase_from_canonical_pinyin(canonical, selected.word) != 0)
-        return "Unable to persist the selected sentence.";
-    return std::nullopt;
-}
-
 int InputSession::remove_candidate(std::string pinyin, std::string word)
 {
     if (remove_delimiters(request().raw_input).size() == 1)
@@ -246,7 +225,6 @@ InputSession::SelectionTransition InputSession::advance_composition_after_select
         std::string rest_raw_input_with_cases = raw_input_with_cases.substr(consumed_letters);
         remove_consumed_leading_separators(rest_raw_input, rest_raw_input_with_cases);
         engine_.replace_active_raw_input(rest_raw_input, rest_raw_input_with_cases);
-        online_requests_.invalidate();
         refresh_prefix_candidates();
         transition.current_segmentation = get_pinyin_segmentation();
         transition.current_segmentation_with_cases = get_pinyin_segmentation_with_cases();
@@ -255,20 +233,6 @@ InputSession::SelectionTransition InputSession::advance_composition_after_select
     transition.current_segmentation = current_segmentation;
     transition.current_segmentation_with_cases = current_segmentation_with_cases;
     return transition;
-}
-
-InputSession::CloudQueryState InputSession::get_cloud_query_state() const
-{
-    CloudQueryState state;
-    state.committed_pinyin = request().normalized_input;
-    state.cache_key = request().raw_input;
-    state.should_query = !request().normalized_input.empty();
-    if (!state.should_query)
-        return state;
-    const std::string &segmentation =
-        request().normalized_segmentation.empty() ? request().normalized_input : request().normalized_segmentation;
-    state.query_text = quanpin::to_google_spelling(segmentation);
-    return state;
 }
 
 InputSession::CreatingWordProgress InputSession::update_creating_word_progress(
@@ -304,7 +268,6 @@ void InputSession::apply_pending_sequence()
         has_pending_pinyin_sequence_with_cases_ ? pending_pinyin_sequence_with_cases_ : raw_input;
     engine_.replace_quanpin_raw_input(raw_input, raw_input_with_cases);
     clear_pending_sequence();
-    online_requests_.invalidate();
     refresh_prefix_candidates();
 }
 } // namespace metasequoia

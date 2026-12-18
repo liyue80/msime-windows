@@ -16,8 +16,6 @@ enum class TaskType
     IMESwitch,
     PuncSwitch,
     DoubleSingleByteSwitch,
-    ApplyCloudCandidate,
-    ApplyAiCandidate,
     StoreUserPhrase,
     ClientActivated,
     ClientDeactivated,
@@ -40,8 +38,6 @@ enum class TaskType
     RefreshCandidatePage,
     ResetInputSessionCache,
     ToolbarLanguageToggle,
-    ApplyRescoredOrder,
-    RefreshWithEnrichment,
     // 横排固定宽度：候选窗量出当前页一行只放得下几个，回报给工作线程重新划页。
     UiCandidatePageFitted,
 };
@@ -52,11 +48,10 @@ enum class TaskClass
 {
     Foreground,
     UserAction,
-    Enrichment,
     Maintenance,
 };
 
-constexpr std::size_t kTaskClassCount = 4;
+constexpr std::size_t kTaskClassCount = 3;
 
 constexpr std::size_t TaskClassIndex(TaskClass type)
 {
@@ -70,8 +65,7 @@ struct TaskClassHead
     std::uint64_t enqueue_sequence = 0;
 };
 
-// A waiting Maintenance task can pass Enrichment after this limit.
-// It cannot pass Foreground or UserAction.
+// A waiting Maintenance task cannot pass Foreground or UserAction.
 constexpr double kMaintenanceMaxWaitMs = 500.0;
 
 // Keep classification exhaustive in event_listener_task_class.cpp.

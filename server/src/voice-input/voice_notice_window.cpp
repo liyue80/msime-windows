@@ -550,7 +550,7 @@ void ShowVoiceNoticeWindow(VoiceNoticeKind kind, std::wstring message)
 {
     std::thread([kind, message = std::move(message)]() mutable {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        // 语音浮层都按 appearance.theme_voice 取明暗，这里一致。
+        // 语音浮层同样跟随 Windows 应用主题。
         const bool light = ResolveConfiguredTheme(GetConfiguredThemeVoice()) == "light";
         bool open_settings = false;
         {

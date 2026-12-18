@@ -12,15 +12,7 @@
 
 namespace FanyImeIpc
 {
-// 这些来源只活在界面列表里，会话扩展重建不出来。
-inline bool IsUiOnlyCandidateSource(CandidateSource source)
-{
-    return source == CandidateSource::CloudSuggestion || source == CandidateSource::AiSuggestion;
-}
-
-// Session expansion rebuilds local candidates; asynchronous results only live in the UI list.
-// Carry over asynchronous sources, deduplicating against the expanded list before applying the
-// same ordering policy as worker callbacks. Returns false when the list did not change.
+// Session expansion rebuilds local candidates. Returns false when the list did not change.
 inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &ui, std::vector<WordItem> expanded)
 {
 
@@ -29,7 +21,6 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
         // 翻页扩展只追加尚未显示的候选。引擎可能已经有新的重排结果，不能挪动用户正在选的项。
         // 扩展结果是整份本地候选，按「词 + 拼音 + 来源 + 写法」逐条抵掉已显示的那些：同字不同音、
         // 同一底词的不同繁体写法是各自独立的候选，不能只按字去重。界面独有的
-        // 异步候选扩展里重建不出来，和非选词路径一样按字挡掉与它同字的本地候选。
         // 两个底词撞写法时归属按整张列表定（见 ExpandTraditionalVariants）：整份候选里多出一个先前没显示的
         // 底词，一种已显示的写法可能改归它，例如追加批里的「著」收回「着」组的台湾写法「著」、排在「臺」词条
         // 前面的「台」收回「臺」。已显示的项不撤，所以新项的写法已经属于列表里另一个底词时丢掉新项，
@@ -44,14 +35,11 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
                    item.output_text;
         };
         std::unordered_map<std::string, int> shown;
-        std::unordered_set<std::string> ui_only_words;
         // 列表里每种写法（output_text）属于哪个底词。
         std::unordered_map<std::string, std::string> spelling_owners;
         for (const auto &candidate : ui.items)
         {
             ++shown[identity(candidate)];
-            if (IsUiOnlyCandidateSource(candidate.source))
-                ui_only_words.insert(candidate.word);
             if (!candidate.output_text.empty())
                 spelling_owners.emplace(candidate.output_text, candidate.word);
         }
@@ -68,8 +56,6 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
                 --it->second;
                 continue;
             }
-            if (ui_only_words.count(candidate.word) != 0)
-                continue;
             if (!candidate.output_text.empty())
             {
                 const auto owner = spelling_owners.emplace(candidate.output_text, candidate.word).first;
@@ -84,13 +70,6 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
         ui.item_total_count = static_cast<int>(ui.items.size());
         ui.clear_page();
         return true;
-    }
-    for (const auto &candidate : ui.items)
-    {
-        if (IsUiOnlyCandidateSource(candidate.source) &&
-            std::none_of(expanded.begin(), expanded.end(),
-                         [&](const WordItem &item) { return item.word == candidate.word; }))
-            expanded.push_back(candidate);
     }
     const int current_page = ui.page_index;
     const int current_selection = ui.selected_index_in_page;

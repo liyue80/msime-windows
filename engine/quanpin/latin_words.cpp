@@ -191,7 +191,7 @@ std::size_t key_count(const std::string &code)
 // keys_to_cover 的键数。
 bool covers_whole_input(const WordItem &item, std::size_t keys_to_cover)
 {
-    return item.sentence_association || key_count(item.pinyin) >= keys_to_cover;
+    return key_count(item.pinyin) >= keys_to_cover;
 }
 
 // 开头那段覆盖整串输入的候选之后。
@@ -211,22 +211,6 @@ void insert_latin_candidates(std::vector<WordItem> &result, const std::vector<co
 {
     if (exact.empty() && completions.empty())
         return;
-    const auto is_sentence_guess = [](const WordItem &item) {
-        return item.source == CandidateSource::Generated || item.source == CandidateSource::Fallback ||
-               item.source == CandidateSource::NeuralDesktop || item.source == CandidateSource::NeuralKeyboard ||
-               item.source == CandidateSource::Collocation;
-    };
-    // 先把重复的整句都去掉，再算插入位置，免得下标在插入途中错位。
-    for (const auto *words : {&exact, &completions})
-    {
-        for (const auto *word : *words)
-        {
-            result.erase(std::remove_if(
-                             result.begin(), result.end(),
-                             [&](const WordItem &item) { return item.word == word->value && is_sentence_guess(item); }),
-                         result.end());
-        }
-    }
     const auto place = [&](const LatinWord *word, std::size_t at) {
         if (std::any_of(result.begin(), result.end(), [&](const WordItem &item) { return item.word == word->value; }))
             return at;
@@ -244,26 +228,15 @@ void insert_latin_candidates(std::vector<WordItem> &result, const std::vector<co
     }
 }
 
-void prepend_latin_lexemes(const LatinWords &words, const Segments &span, const ngram::LanguageModel *model,
-                           std::vector<LatticeLexeme> &rows)
+void prepend_latin_lexemes(const LatinWords &words, const Segments &span, std::vector<LatticeLexeme> &rows)
 {
-    // sc.lm 只认得 T恤、U盘、卡拉OK 等几十个字母词，其余按未登录词罚分（-7.78）。罚掉的大半还回去：
-    // t、k 这类只有字母词覆盖得了的段不受影响（每条整句都要经过那个词），这一截只在 AA制、A股 这种
-    // 全由 a/e/o 和完整音节组成、能和纯汉字路径比分的词上起作用——全还会让它们挤掉正常整句，
-    // 一点不还它们又总输给「啊啊制」。留下的 2.0 由 eval_quanpin_sentence 对照定。
-    constexpr double kUnknownResidual = 2.0;
     const auto matches = words.exact_in_sentence(latin_code(span));
     if (matches.empty())
         return;
     std::vector<LatticeLexeme> latin;
     latin.reserve(matches.size());
     for (const auto *word : matches)
-    {
-        LatticeLexeme lexeme{word->key, word->value, word->weight};
-        if (model != nullptr && model->valid() && model->is_unknown(model->index(word->value)))
-            lexeme.penalty = static_cast<double>(model->unknown_penalty()) + kUnknownResidual;
-        latin.push_back(std::move(lexeme));
-    }
+        latin.push_back(LatticeLexeme{word->key, word->value, word->weight});
     rows.insert(rows.begin(), std::make_move_iterator(latin.begin()), std::make_move_iterator(latin.end()));
 }
 

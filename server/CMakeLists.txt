@@ -32,7 +32,7 @@ set(MSIME_VENDOR_DIR "${MSIME_REPO_ROOT}/vendor")
 
 # 内置皮肤的出厂清单（skins/default/<id>/skin.toml）编进程序：数据目录里那一份缺失或写坏时，
 # 外观仍按出厂清单画。清单是唯一的来源，这里只把它们原样嵌成字符串；改了清单会触发重新配置。
-set(MSIME_FACTORY_SKIN_IDS fluent wechat wechat_scroll graphite willow_green autumn_osmanthus microsoft canvas)
+set(MSIME_FACTORY_SKIN_IDS fluent)
 set(MSIME_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
 set(MSIME_VERSION_FILE "${MSIME_REPO_ROOT}/version.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MSIME_VERSION_FILE}")
@@ -132,7 +132,6 @@ find_package(fmt CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
-find_package(CURL CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
 # 设置程序导入 fcitx5 / LibIME 的二进制词库（*.dict 第 2 版用 zstd 压缩）。
 find_package(zstd CONFIG REQUIRED)
@@ -226,40 +225,15 @@ if(MSVC)
 endif()
 
 set(SRC_FILES
-    "./src/ai/ai_assistant.cpp"
-    "./src/ai/ai_assistant.h"
-    "./src/ai/ai_assistant_cache.cpp"
-    "./src/ai/ai_assistant_cache.h"
-    "./src/ai/ai_assistant_cache_key.cpp"
-    "./src/ai/ai_assistant_cache_key.h"
-    "./src/ai/ai_assistant_request.cpp"
-    "./src/ai/ai_assistant_request.h"
-    "./src/ai/ai_assistant_reply.cpp"
-    "./src/ai/ai_assistant_reply.h"
-    "./src/ai/ai_provider_store.cpp"
-    "./src/ai/ai_provider_store.h"
-    "./src/config/ai_provider.h"
-    "./src/ai/chat_completions.cpp"
-    "./src/ai/jev_client.cpp"
-    "./src/ai/chat_completions.h"
-    "./src/ai/chat_request_params.h"
-    "./src/cloud/cloud_ime.cpp"
-    "./src/cloud/cloud_ime.h"
-    "./src/config/credential_protection.cpp"
-    "./src/config/credential_protection.h"
     "./src/config/ime_config.cpp"
-    "./src/config/ime_config_credentials.cpp"
     "./src/config/ime_config.h"
     "./src/config/ime_config_appearance.cpp"
-    "./src/config/ime_config_fonts.cpp"
     "./src/config/ime_config_general.cpp"
     "./src/config/ime_config_input.cpp"
     "./src/config/ime_config_internal.h"
     "./src/config/ime_config_keys.cpp"
     "./src/config/ime_config_services.cpp"
-    "./src/config/ime_config_sync.cpp"
     "./src/config/ime_config_template.cpp"
-    "./src/config/ime_config_theme.cpp"
     "./src/config/ime_config_toml.cpp"
     "./src/config/ime_config_toolbar.cpp"
     "./src/config/ime_config_write.cpp"
@@ -273,7 +247,6 @@ set(SRC_FILES
     "./src/global/globals.h"
     "./src/ipc/event_listener.cpp"
     "./src/ipc/event_listener.h"
-    "./src/ipc/event_listener_async_candidates.cpp"
     "./src/ipc/event_listener_candidates.cpp"
     "./src/ipc/event_listener_internal.h"
     "./src/ipc/event_listener_keys.cpp"
@@ -297,34 +270,14 @@ set(SRC_FILES
     "./src/resource/resource.rc"
     "./src/settings/settings_launcher.cpp"
     "./src/settings/settings_launcher.h"
-    "./src/settings/api_credential_test.cpp"
-    "./src/utils/credential_text.cpp"
-    "./src/utils/credential_text.h"
-    "./src/settings/api_credential_test.h"
-    "./src/settings/api_credential_test_request.h"
-    "./src/settings/collocation_model.cpp"
-    "./src/settings/collocation_model.h"
     # 后台检查更新与自动下载：轮询跑在常驻的 Server 上，关掉设置窗口也不中断。
     "./src/skin/candidate_skin_catalog.cpp"
     "./src/skin/candidate_skin_catalog.h"
     "./src/session/engine_input_session.cpp"
     "./src/session/engine_input_session.h"
-    "./src/session/input_cadence.cpp"
-    "./src/session/input_cadence.h"
     "./src/session/input_session.h"
     "./src/session/session_factory.cpp"
     "./src/session/session_factory.h"
-    "./src/statistics/stats_aggregate.cpp"
-    "./src/statistics/stats_aggregate.h"
-    "./src/statistics/stats_candidate_capture.cpp"
-    "./src/statistics/stats_candidate_capture.h"
-    "./src/statistics/stats_frames.cpp"
-    "./src/statistics/stats_frames.h"
-    "./src/statistics/stats_pipe.cpp"
-    "./src/statistics/stats_pipe.h"
-    "./src/statistics/stats_store.cpp"
-    "./src/statistics/stats_store.h"
-    "./src/statistics/stats_types.h"
     "./src/utils/candidate_size_estimator.cpp"
     "./src/utils/candidate_size_estimator.h"
     "./src/utils/common_utils.cpp"
@@ -336,8 +289,6 @@ set(SRC_FILES
     "./src/utils/dr_dict_lookup.h"
     "./src/utils/dr_dict_lookup_policy.h"
     "./src/utils/ime_paths.cpp"
-    "./src/utils/credential_text.cpp"
-    "./src/utils/credential_text.h"
     "./src/utils/ime_utils.cpp"
     "./src/utils/ime_utils.h"
     "./src/utils/network_proxy.cpp"
@@ -385,15 +336,10 @@ set(SRC_FILES
     "./src/voice-input/voice_input_service.h"
     "./src/voice-input/system_audio_muter.cpp"
     "./src/voice-input/system_audio_muter.h"
-    "./src/voice-input/doubao_asr_client.cpp"
-    "./src/voice-input/doubao_asr_client.h"
     # 本地离线识别：sherpa-onnx 运行库按需下载、运行时 LoadLibrary，不参与链接。
     "./src/voice-input/local_asr.cpp"
     "./src/voice-input/local_asr.h"
     "./src/voice-input/local_asr_catalog.h"
-    "./src/voice-input/voice_batch_protocol.cpp"
-    "./src/voice-input/voice_providers.cpp"
-    "./src/voice-input/voice_providers.h"
     "./src/voice-input/wave_overlay.cpp"
     "./src/voice-input/wave_overlay.h"
     "./src/voice-input/cue_player.cpp"
@@ -429,7 +375,6 @@ target_link_libraries(${PROJECT_NAME} PRIVATE unofficial::sqlite3::sqlite3 fmt::
 target_link_libraries(${PROJECT_NAME} PRIVATE OpenCC::OpenCC)
 add_dependencies(${PROJECT_NAME} Dictionaries)
 target_link_libraries(${PROJECT_NAME} PRIVATE winhttp)
-target_link_libraries(${PROJECT_NAME} PRIVATE CURL::libcurl)
 target_link_libraries(${PROJECT_NAME} PRIVATE ZLIB::ZLIB)
 target_link_libraries(${PROJECT_NAME} PRIVATE d2d1 dwrite dwmapi shell32 shcore ole32 oleaut32 oleacc bcrypt wintrust crypt32)
 target_link_libraries(${PROJECT_NAME} PRIVATE oleaut32)
@@ -512,23 +457,6 @@ add_custom_command(TARGET ${EMOJI_EXECUTABLE_NAME} POST_BUILD
 set(SETTINGS_EXECUTABLE_NAME "MetasequoiaImeSettings")
 add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/settings_app.cpp"
-    "./src/utils/credential_text.cpp"
-    "./src/utils/credential_text.h"
-    "./src/ai/chat_request_params.h"
-    "./src/settings/api_credential_test.cpp"
-    "./src/settings/api_credential_test.h"
-    "./src/ai/ai_provider_store.cpp"
-    "./src/ai/ai_provider_store.h"
-    "./src/config/ai_provider.h"
-    "./src/settings/api_credential_test_request.h"
-    "./src/settings/collocation_model.cpp"
-    "./src/settings/collocation_model.h"
-    "./src/settings/neural_model.cpp"
-    "./src/settings/neural_model.h"
-    "./src/settings/lattice_model.cpp"
-    "./src/settings/lattice_model.h"
-    "./src/settings/model_download.cpp"
-    "./src/settings/model_download.h"
     "./src/settings/local_asr_download.cpp"
     "./src/settings/local_asr_download.h"
     "./src/voice-input/local_asr_catalog.h"
@@ -536,15 +464,6 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/zip_archive.h"
     "./src/settings/user_data_backup.cpp"
     "./src/settings/user_data_backup.h"
-    "./src/settings/remote_store.h"
-    "./src/settings/remote_store_internal.h"
-    "./src/settings/remote_store_common.cpp"
-    "./src/settings/remote_store_webdav.cpp"
-    "./src/settings/remote_store_s3.cpp"
-    "./src/settings/sync_merge.h"
-    "./src/settings/sync_merge.cpp"
-    "./src/settings/sync_service.h"
-    "./src/settings/sync_service.cpp"
     "./src/settings/default_input_method.cpp"
     "./src/settings/default_input_method.h"
     "./src/settings/game_compat_name.cpp"
@@ -572,25 +491,15 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/native/native_settings_theme.h"
     "./src/settings/native/native_settings_window.cpp"
     "./src/settings/native/native_settings_window.h"
-    "./src/settings/native/native_page_appearance.cpp"
     "./src/settings/native/native_page_input.cpp"
-    "./src/settings/native/native_page_model_combo.cpp"
-    "./src/settings/native/native_page_model_combo.h"
     "./src/settings/native/native_page_shortcut.cpp"
     "./src/settings/native/native_page_dictionary.cpp"
     "./src/settings/native/native_page_dictionary_panel.cpp"
     "./src/settings/native/native_page_dictionary_panel.h"
-    "./src/settings/native/native_page_skin.cpp"
-    "./src/settings/native/native_page_skin_common.cpp"
-    "./src/settings/native/native_page_skin_common.h"
-    "./src/settings/native/native_page_skin_widgets.cpp"
     "./src/settings/native/native_page_voice.cpp"
     "./src/settings/native/native_page_voice_fields.cpp"
     "./src/settings/native/native_page_voice_fields.h"
-    "./src/settings/native/native_page_ai.cpp"
     "./src/settings/native/native_page_floating_toolbar.cpp"
-    "./src/settings/native/native_page_stats.cpp"
-    "./src/settings/native/native_page_sync.cpp"
     "./src/settings/native/native_page_advanced.cpp"
     "./src/settings/native/native_page_help.cpp"
     "./src/settings/native/native_page_help_widgets.cpp"
@@ -620,39 +529,18 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/dictionary_validation.h"
     "./src/settings/foreign_dictionary.cpp"
     "./src/settings/foreign_dictionary.h"
-    "./src/statistics/stats_overview.cpp"
-    "./src/statistics/stats_overview.h"
-    "./src/statistics/stats_store.cpp"
-    "./src/statistics/stats_store.h"
-    "./src/config/credential_protection.cpp"
-    "./src/config/credential_protection.h"
     "./src/config/ime_config.cpp"
-    "./src/config/ime_config_credentials.cpp"
     "./src/config/ime_config.h"
     "./src/config/ime_config_appearance.cpp"
-    "./src/config/ime_config_fonts.cpp"
     "./src/config/ime_config_general.cpp"
     "./src/config/ime_config_input.cpp"
     "./src/config/ime_config_internal.h"
     "./src/config/ime_config_keys.cpp"
     "./src/config/ime_config_services.cpp"
-    "./src/config/ime_config_sync.cpp"
     "./src/config/ime_config_template.cpp"
-    "./src/config/ime_config_theme.cpp"
     "./src/config/ime_config_toml.cpp"
     "./src/config/ime_config_toolbar.cpp"
     "./src/config/ime_config_write.cpp"
-    "./src/ai/chat_completions.cpp"
-    "./src/ai/jev_client.cpp"
-    "./src/ai/chat_completions.h"
-    "./src/ai/ai_assistant_reply.cpp"
-    "./src/ai/ai_assistant_reply.h"
-    "./src/ai/ai_assistant_request.cpp"
-    "./src/ai/ai_assistant_request.h"
-    "./src/voice-input/doubao_asr_client.cpp"
-    "./src/voice-input/doubao_asr_client.h"
-    "./src/voice-input/voice_providers.cpp"
-    "./src/voice-input/voice_providers.h"
     "./src/utils/common_utils.cpp"
     "./src/utils/common_utils.h"
     "./src/utils/hanzi_pinyin.cpp"
@@ -676,7 +564,6 @@ target_link_libraries(${SETTINGS_EXECUTABLE_NAME} PRIVATE
     unofficial::sqlite3::sqlite3
     spdlog::spdlog
     cpp-pinyin::cpp-pinyin
-    CURL::libcurl
     ZLIB::ZLIB
     ${MSIME_ZSTD_TARGET}
     bcrypt

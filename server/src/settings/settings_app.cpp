@@ -4,11 +4,7 @@
 #include "global/globals.h"
 #include "resource/resource.h"
 #include "settings/settings_launcher.h"
-#include "settings/api_credential_test.h"
-#include "settings/collocation_model.h"
-#include "settings/lattice_model.h"
 #include "settings/local_asr_download.h"
-#include "settings/neural_model.h"
 #include "voice-input/local_asr_catalog.h"
 #include "settings/default_input_method.h"
 #include "settings/game_compat_name.h"
@@ -17,13 +13,9 @@
 #include "settings/dictionary_manager.h"
 #include "settings/native/native_settings_window.h"
 #include "settings/user_data_backup.h"
-#include "settings/sync_merge.h"
-#include "settings/sync_service.h"
 
 #include "msimeui/DeviceResources.h"
 #include "settings/serial_task_queue.h"
-#include "statistics/stats_overview.h"
-#include "statistics/stats_store.h"
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -31,11 +23,8 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
-#include "skin/candidate_skin_catalog.h"
-#include "window/candidate_skin_layers.h"
 #include "utils/common_utils.h"
 #include "utils/single_instance.h"
-#include "voice-input/voice_providers.h"
 
 #include <boost/json.hpp>
 #include <dwmapi.h>
@@ -69,8 +58,6 @@ constexpr UINT kScanSkinCatalog = WM_APP + 3;
 constexpr UINT kWorkerCompleted = WM_APP + 4;
 // Sent by settings_launcher.cpp (the Server exiting) and by the installer: close for real.
 constexpr UINT kQuitSettings = WM_APP + 5;
-// 模型更新探测线程完成：UI 线程重新取一份快照，探测线程不碰 g_worker。
-constexpr UINT kModelUpdateChecked = WM_APP + 6;
 // Server 的语音提示框点了「打开设置」：激活并停在语音输入页。与 settings_launcher.cpp 同值。
 constexpr UINT kOpenVoiceSection = WM_APP + 7;
 // Timer 1 is msimeui's caret blink in the Direct2D window, so ours start elsewhere.
@@ -87,25 +74,18 @@ bool g_window_minimized = false;
 // 启动参数指定的首页（--about / --voice），空串表示默认页。窗口建好后清空。
 std::string g_initial_page;
 HWND g_settings_hwnd = nullptr;
-std::optional<CandidateSkinCatalog::ScanResult> g_candidate_skin_catalog;
-uint64_t g_candidate_skin_catalog_revision = 0;
 std::unique_ptr<SerialTaskQueue> g_worker;
 bool g_closing = false;
 bool g_lingering = false;
 bool g_reload_pending = false;
 bool g_theme_refresh_pending = false;
 bool g_settings_light = false;
-// 第一份快照真正下发给页面之后才启动更新探测；一个设置进程只探一轮。
-bool g_model_update_check_started = false;
-// restartServer 之后主动刷新的剩余次数；Server 落位 .gram.new 后提前结束。
+// restartServer 之后主动刷新的剩余次数。
 int g_restart_refresh_remaining = 0;
 // A DPI rebuild recreates the About page, so page-local button state cannot be
 // the only guard against a second import queueing behind the first one.
 std::atomic<bool> g_user_data_backup_busy{false};
-// 同步上传、下载、恢复都不能并行，和备份用同一个 worker 但独立一把锁：
-// 用户可以在一次备份完成后立刻开始同步，不需要等前一个 flag 释放。
-std::atomic<bool> g_user_data_sync_busy{false};
-// appearance.settings_window_linger 的 UI 线程副本，由 ConfigCompletion 更新。
+// 设置窗口后台驻留时间的 UI 线程副本（固定为关闭后立即退出）。
 std::string g_settings_window_linger = "off";
 std::wstring g_last_config_message;
 bool g_worker_com_initialized = false; // worker-only
@@ -152,57 +132,6 @@ void PostRestartServerDone(bool ok)
         json::value{{"type", "restartServerDone"}, {"protocolVersion", metasequoia::webview::Version}, {"ok", ok}});
 }
 
-// 按 [sync] 配置造一个传输层实例。凭据已在配置层解密，这里直接用。
-// 配置不完整时返回空指针并把原因写进 message，调用方据此回执给页面。
-//
-// allow_disabled 只给「测试连接」用：那个按钮就是在用户开同步之前验证地址和凭据的，
-// 被 enabled 挡住会看到一个和连接无关的「请先在设置里打开」。
-std::unique_ptr<user_data_sync::RemoteStore> MakeSyncStore(const SyncConfig &config, bool allow_disabled,
-                                                           std::string &message)
-{
-    if (!config.enabled && !allow_disabled)
-    {
-        message = "同步未开启，请先在设置里打开。";
-        return nullptr;
-    }
-    if (config.backend == "webdav")
-    {
-        if (config.webdav_url.empty())
-        {
-            message = "请先填写 WebDAV 地址。";
-            return nullptr;
-        }
-        user_data_sync::WebDavOptions options;
-        options.base_url = config.webdav_url;
-        options.username = config.webdav_username;
-        options.password = config.webdav_password;
-        return user_data_sync::MakeWebDavStore(std::move(options));
-    }
-    if (config.backend == "s3")
-    {
-        if (config.s3_endpoint.empty() || config.s3_bucket.empty())
-        {
-            message = "请先填写 S3 服务地址与存储桶。";
-            return nullptr;
-        }
-        user_data_sync::S3Options options;
-        options.endpoint = config.s3_endpoint;
-        options.region = config.s3_region;
-        options.bucket = config.s3_bucket;
-        options.access_key = config.s3_access_key;
-        options.secret_key = config.s3_secret_key;
-        // 路径风格完全按用户勾选：AWS 官方域名需要虚拟主机风格（不勾），MinIO / R2 / B2
-        // 需要路径风格（勾）。不做域名猜测，否则勾选框显示的状态会和实际行为相反。
-        options.path_style = config.s3_path_style;
-        options.prefix = config.s3_prefix;
-        return user_data_sync::MakeS3Store(std::move(options));
-    }
-    message = "请先选择同步方式。";
-    return nullptr;
-}
-
-// 冷启动打点：设置 METASEQUOIA_IME_SETTINGS_TRACE=1 后，各阶段距进程启动的毫秒数追加到
-// %TEMP%\metasequoia-settings-startup.log。UI 线程和 worker 都会调用。
 void TraceStartup(const char *stage)
 {
     static const bool enabled = [] {
@@ -265,33 +194,6 @@ void ResetTitlebarHoverAfterVisibilityChange()
 // The provider registry as sent to the settings page: one entry per user-defined service. Built-in
 // ids stay config.toml-authoritative, so their endpoint/model come from the parsed config rather
 // than a possibly-stale store copy. Every token comes from config.toml; the store holds none.
-nlohmann::json ProviderEntriesJson(const AiAssistantConfig &ai)
-{
-    nlohmann::json array = nlohmann::json::array();
-    for (const auto &entry : ai.providers)
-    {
-        nlohmann::json item = {{"id", entry.id},
-                               {"name", entry.name},
-                               {"endpoint", entry.endpoint},
-                               {"token", ""},
-                               {"model", entry.model}};
-        if (AiAssistant::ProviderStore::IsBuiltinProvider(entry.id))
-        {
-            const auto endpoint = ai.endpoints.find(entry.id);
-            const auto model = ai.models.find(entry.id);
-            if (endpoint != ai.endpoints.end())
-                item["endpoint"] = endpoint->second;
-            if (model != ai.models.end())
-                item["model"] = model->second;
-        }
-        if (const auto token = ai.tokens.find(entry.id); token != ai.tokens.end())
-            item["token"] = token->second;
-        array.push_back(std::move(item));
-    }
-    return array;
-}
-
-// Index of the input-state shortcut written by a config path, or Definitions.size().
 std::size_t InputStateShortcutIndex(const std::string &path)
 {
     using namespace FanyImeInputStateShortcuts;
@@ -338,60 +240,12 @@ nlohmann::json BuildInputStateShortcutMetadata()
             {"keys", std::move(keys)}};
 }
 
-std::wstring BuildConfigMessage(bool refresh_skin_catalog)
+std::wstring BuildConfigMessage()
 {
-
     const VoiceInputConfig &voice = GetConfiguredVoiceInput();
-    const AiAssistantConfig &ai = GetConfiguredAiAssistant();
     const NetworkProxyConfig network_proxy = GetConfiguredNetworkProxy();
-    const SyncConfig sync = GetConfiguredSync();
     const FrequencyAdjustmentConfig &frequency = GetConfiguredFrequencyAdjustment();
     const FloatingToolbarItemsConfig &toolbar = GetConfiguredFloatingToolbarItems();
-    const std::filesystem::path skins_root = std::filesystem::path(CommonUtils::get_ime_data_path_w()) / L"skins";
-    if (refresh_skin_catalog)
-    {
-        g_candidate_skin_catalog = CandidateSkinCatalog::Scan(skins_root);
-        ++g_candidate_skin_catalog_revision;
-    }
-    const std::string skin_layout = GetConfiguredCandidateWindowLayout();
-    const std::string skin_theme = ResolveConfiguredTheme(GetConfiguredThemeCand());
-    nlohmann::json external_skins = nlohmann::json::array();
-    if (g_candidate_skin_catalog)
-    {
-        for (const auto &skin : g_candidate_skin_catalog->packages)
-        {
-            external_skins.push_back(
-                // 设置页只用这些列出皮肤卡片；预览按皮肤清单自己画（CandidateSkinScene），不经这里。
-                {{"id", skin.id},
-                 {"name", skin.name},
-                 {"version", skin.version},
-                 {"author", skin.author},
-                 {"description", skin.description},
-                 {"base", skin.base},
-                 {"layouts", skin.layouts},
-                 {"themes", skin.themes},
-                 {"decorationTopDip", skin.decorationTopDip},
-                 {"decorationLayouts", skin.decorationLayouts},
-                 {"compatible", CandidateSkinCatalog::Supports(skin, skin_layout, skin_theme)}});
-        }
-    }
-    nlohmann::json skin_issues = nlohmann::json::array();
-    if (g_candidate_skin_catalog)
-    {
-        for (const auto &issue : g_candidate_skin_catalog->issues)
-            skin_issues.push_back({{"folder", issue.folder},
-                                   {"reason", issue.reason},
-                                   {"noticed", issue.kind == CandidateSkinCatalog::Issue::Kind::Noticed}});
-    }
-    nlohmann::json polish_presets = nlohmann::json::array();
-    for (const auto &preset : VoiceInput::BuiltinPolishPromptPresets())
-    {
-        polish_presets.push_back({{"id", std::string(preset.id)},
-                                  {"name", std::string(preset.name)},
-                                  {"prompt", std::string(preset.prompt)}});
-    }
-    // 规则位取不门控视图：总开关关闭时复选框仍要展示用户已存的勾选；
-    // 总开关本身单独下发。
     const metasequoia::FuzzyPinyinOptions fuzzy_rules = GetConfiguredFuzzyPinyinRuleStates();
     nlohmann::json payload = {
         {"type", "configSnapshot"},
@@ -437,12 +291,8 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"floating_toolbar_character_set", toolbar.character_set},
             {"floating_toolbar_emoji", toolbar.emoji},
             {"floating_toolbar_settings", toolbar.settings},
-            {"floating_toolbar_scale", GetConfiguredFloatingToolbarScale()},
-            {"floating_toolbar_font_size", GetConfiguredFloatingToolbarFontSize()},
             {"floating_toolbar_auto_hide", GetConfiguredFloatingToolbarAutoHide()},
             {"floating_toolbar_auto_hide_delay", GetConfiguredFloatingToolbarAutoHideDelay()},
-            {"floating_toolbar_shadow", GetConfiguredFloatingToolbarShadow()},
-            {"cloud_candidates", GetConfiguredCloudCandidatesEnabled()},
             {"paging_minus_equal", GetConfiguredPagingMinusEqualEnabled()},
             {"paging_comma_period", GetConfiguredPagingCommaPeriodEnabled()},
             {"paging_brackets", GetConfiguredPagingBracketsEnabled()},
@@ -451,111 +301,20 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"paging_mouse_wheel", GetConfiguredPagingMouseWheelEnabled()},
             {"candidate_arrow_navigation", GetConfiguredCandidateArrowNavigationEnabled()},
             {"candidate_horizontal_arrow_navigation", GetConfiguredCandidateHorizontalArrowNavigationEnabled()}}},
-          {"association",
-           {{"sentence_wordlattice", GetConfiguredAssocSentenceWordLattice()},
-            {"sentence_wordlattice_model_status", [] {
-                 const auto status = lattice_model::GetModelStatus();
-                 return nlohmann::json{{"state", status.state},
-                                       {"progress", status.progress},
-                                       {"error", status.error},
-                                       {"deletePending", status.delete_pending}};
-             }()},
-            {"sentence_wordlattice_model_url", lattice_model::SourceUrl()},
-            {"sentence_google", GetConfiguredAssocSentenceGoogle()},
-            {"sentence_neural_desktop", GetConfiguredAssocSentenceNeuralDesktop()},
-            {"sentence_neural_desktop_model_status", [] {
-                 const auto status = neural_model::GetModelStatus();
-                 return nlohmann::json{{"state", status.state},
-                                       {"progress", status.progress},
-                                       {"error", status.error},
-                                       {"updateAvailable", status.update_available}};
-             }()},
-            {"sentence_neural_desktop_model_url", neural_model::SourceUrl()},
-            {"sentence_neural_keyboard", GetConfiguredAssocSentenceNeuralKeyboard()},
-            {"context_candidate_rerank", GetConfiguredAssocContextCandidateRerank()},
-            {"prefix_completion", GetConfiguredAssocPrefixCompletion()},
-            {"sentence_show_next_on_duplicate", GetConfiguredAssocSentenceShowNextOnDuplicate()},
-            {"sentence_source_badge", GetConfiguredAssocSentenceSourceBadge()},
-            {"sentence_collocation_enabled", GetConfiguredAssocSentenceCollocationEnabled()},
-            {"sentence_collocation_model_status", [] {
-                 nlohmann::json statuses = nlohmann::json::object();
-                 for (const auto &[model_id, status] : collocation::GetModelStatuses())
-                     statuses[model_id] = nlohmann::json{{"state", status.state},
-                                                         {"progress", status.progress},
-                                                         {"error", status.error},
-                                                         {"updateAvailable", status.update_available},
-                                                         {"updatePending", status.update_pending}};
-                 return statuses;
-             }()},
-            {"sentence_collocation_model", GetConfiguredAssocSentenceCollocationModel()},
-            {"sentence_collocation_catalog", [] {
-                 // 页面不自持目录副本：id 与下载 URL 留在 Server 侧，只下发展示字段。
-                 nlohmann::json catalog = nlohmann::json::array();
-                 for (const auto &entry : collocation::Catalog())
-                 {
-                     catalog.push_back(nlohmann::json{{"id", entry.id},
-                                                      {"displayName", entry.display_name},
-                                                      {"sizeHint", entry.size_hint},
-                                                      {"license", entry.license},
-                                                      {"url", collocation::SourceUrl(entry)}});
-                 }
-                 return catalog;
-             }()}}},
           {"keybindings",
            {{"switch_language_shift", GetConfiguredSwitchLanguageShiftEnabled()},
             {"switch_language_ctrl", GetConfiguredSwitchLanguageCtrlEnabled()},
             {"switch_language_ctrl_alt_space", GetConfiguredSwitchLanguageCtrlAltSpaceEnabled()},
             {"toggle_character_set_ctrl_shift_f", GetConfiguredCharacterSetShortcutEnabled()},
             {"commit_pinyin_shift_enter", GetConfiguredPinyinCommitShortcutEnabled()},
-            {"input_state_shortcuts", BuildInputStateShortcutMetadata()},
+            {"input_state_shortcuts", BuildInputStateShortcutMetadata()}}},
           {"frequency_adjustment",
-           {{"mode", frequency.mode},
-            {"trigger_count", frequency.trigger_count},
-            {"linear_step", frequency.linear_step}}},
+           {{"mode", frequency.mode}, {"trigger_count", frequency.trigger_count}, {"linear_step", frequency.linear_step}}},
           {"dr_dict",
            {{"enabled", GetConfiguredDrDictEnabled()},
             {"lookup_candidate_ctrl_shift_enter", GetConfiguredDrDictLookupCandidateHotkeySwitch()},
             {"lookup_preedit_ctrl_alt_enter", GetConfiguredDrDictLookupPreeditHotkeySwitch()},
             {"english_popup", GetConfiguredDrDictEnglishPopupSwitch()}}},
-          {"appearance",
-           {{"settings_window_linger", GetConfiguredSettingsWindowLinger()},
-            {"settings_launch_animation", GetConfiguredSettingsLaunchAnimation()},
-            {"candidate_window_layout", GetConfiguredCandidateWindowLayout()},
-            {"candidate_window_follow_cursor", GetConfiguredCandidateWindowFollowCursor()},
-            {"candidate_window_fit_content", GetConfiguredCandidateWindowFitContent()},
-            {"candidate_window_single_line", GetConfiguredCandidateWindowSingleLine()},
-            {"candidate_window_fixed_width", GetConfiguredCandidateWindowFixedWidth()},
-            {"candidate_window_fixed_width_ratio", GetConfiguredCandidateWindowFixedWidthRatio()},
-            {"candidate_window_fixed_height", GetConfiguredCandidateWindowFixedHeight()},
-            {"candidate_skin", GetConfiguredCandidateSkin()},
-            {"candidate_window_preedit_style", GetConfiguredCandidateWindowPreeditStyle()},
-            {"candidate_fixed_badge", GetConfiguredCandidateFixedBadge()},
-            {"candidate_fixed_badge_style", GetConfiguredCandidateFixedBadgeStyle()},
-            {"candidate_ai_badge_style", GetConfiguredCandidateAiBadgeStyle()},
-            {"tsf_preedit_style", GetConfiguredTsfPreeditStyle()},
-            {"theme_mode", GetConfiguredThemeMode()},
-            {"theme_settings", GetConfiguredThemeSettings()},
-            {"theme_cand", GetConfiguredThemeCand()},
-            {"theme_ftb", GetConfiguredThemeFtb()},
-            {"theme_menu", GetConfiguredThemeMenu()},
-            {"theme_emoji", GetConfiguredThemeEmoji()},
-            {"theme_voice", GetConfiguredThemeVoice()},
-            {"page_size", GetConfiguredCandidatePageSize()},
-            {"font", GetConfiguredCandidateFont()},
-            {"font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateFont())},
-            {"fallback_fonts", GetConfiguredCandidateFallbackFonts()},
-            {"fallback_font_css_families", GetConfiguredCandidateFallbackFontFamilies()},
-            {"default_font", GetConfiguredCandidateDefaultFont()},
-            {"default_font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateDefaultFont())},
-            {"font_size", GetConfiguredCandidateFontSize()},
-            {"candidate_window_preedit_font_size", GetConfiguredCandidateWindowPreeditFontSize()},
-            {"cand_text_color", GetConfiguredCandidateTextColor()},
-            {"system_fonts", GetSystemFontFamilies()},
-            {"external_candidate_skins", std::move(external_skins)},
-            {"candidate_skin_scan_issues", std::move(skin_issues)},
-            {"candidate_skin_catalog_scanned", g_candidate_skin_catalog.has_value()},
-            {"candidate_skin_catalog_revision", g_candidate_skin_catalog_revision},
-            {"candidate_skin_directory", skins_root.u8string()}}},
           {"voice_input",
            {{"enabled", voice.enabled},
             {"hotkey_ralt", voice.hotkey_ralt},
@@ -563,18 +322,6 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"hotkey_ctrl_win", voice.hotkey_ctrl_win},
             {"hotkey_rctrl_ralt", voice.hotkey_rctrl_ralt},
             {"hotkey_hold_space_lock", voice.hotkey_hold_space_lock},
-            {"asr_provider", voice.asr_provider},
-            {"doubao_auth_mode", voice.doubao_auth_mode},
-            {"asr_app_key", voice.asr_app_key},
-            {"asr_token", voice.asr_token},
-            {"asr_tokens", voice.asr_tokens},
-            {"asr_endpoint", voice.asr_endpoint},
-            {"asr_resource_id", voice.asr_resource_id},
-            {"doubao_enable_itn", voice.doubao_enable_itn},
-            {"doubao_enable_punc", voice.doubao_enable_punc},
-            {"doubao_enable_ddc", voice.doubao_enable_ddc},
-            {"doubao_boosting_table_id", voice.doubao_boosting_table_id},
-            {"asr_model", voice.asr_model},
             {"local_asr_model", voice.local_asr_model},
             {"local_asr_status", [] {
                  nlohmann::json statuses = nlohmann::json::object();
@@ -587,7 +334,6 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
                  return statuses;
              }()},
             {"local_asr_catalog", [] {
-                 // 页面不自持目录副本：id、下载地址与校验和留在宿主，只下发展示字段。
                  nlohmann::json catalog = nlohmann::json::array();
                  for (const auto &entry : local_asr::Catalog())
                  {
@@ -604,70 +350,20 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
              }()},
             {"local_asr_runtime_url", local_asr::SourceUrl(local_asr::RuntimeArchive())},
             {"local_asr_vad_url", local_asr::SourceUrl(local_asr::VadModel())},
-            {"polish_provider", voice.polish_provider},
-            {"polish_token", voice.polish_token},
-            {"polish_tokens", voice.polish_tokens},
-            {"polish_endpoint", voice.polish_endpoint},
-            {"polish_model", voice.polish_model},
-            {"polish_thinking", voice.polish_thinking},
-            {"polish_prompt_id", voice.polish_prompt_id},
-            {"polish_prompt", voice.polish_prompt},
-            {"polish_prompt_custom_1", voice.polish_prompt_custom_1},
-            {"polish_prompt_custom_2", voice.polish_prompt_custom_2},
-            {"polish_prompt_custom_3", voice.polish_prompt_custom_3},
             {"language", voice.language},
             {"start_sound", voice.start_sound},
             {"end_sound", voice.end_sound},
             {"mute_system_audio", voice.mute_system_audio},
             {"notification_sound", voice.start_sound && voice.end_sound},
-            {"polish_text", voice.polish_text},
             {"stream_inline_preedit", voice.stream_inline_preedit},
             {"commit_mode", voice.commit_mode}}},
-          {"ai_assistant",
-           {{"enabled", ai.enabled},
-            {"provider", ai.provider},
-            {"generate_provider", ai.generate_provider},
-            {"token", ai.token},
-            {"tokens", ai.tokens},
-            {"endpoint", ai.endpoint},
-            {"model", ai.model},
-            {"endpoints", ai.endpoints},
-            {"models", ai.models},
-            {"providers", ProviderEntriesJson(ai)},
-            {"candidate_limit", ai.candidate_limit},
-            {"thinking", ai.thinking},
-            {"json_mode", ai.json_mode},
-            {"prompt", ai.prompt},
-            {"prompt_id", ai.prompt_id},
-            {"prompt_custom_1", ai.prompt_custom_1},
-            {"prompt_custom_2", ai.prompt_custom_2},
-            {"prompt_custom_3", ai.prompt_custom_3}}},
           {"network", {{"proxy_mode", network_proxy.mode}, {"proxy_server", network_proxy.server}}},
-          {"sync",
-           {{"enabled", sync.enabled},
-            {"backend", sync.backend},
-            {"auto_upload_minutes", sync.auto_upload_minutes},
-            {"keep_snapshots", sync.keep_snapshots},
-            {"include_models", sync.include_models},
-            {"webdav_url", sync.webdav_url},
-            {"webdav_username", sync.webdav_username},
-            {"webdav_password", sync.webdav_password},
-            {"s3_endpoint", sync.s3_endpoint},
-            {"s3_region", sync.s3_region},
-            {"s3_bucket", sync.s3_bucket},
-            {"s3_path_style", sync.s3_path_style},
-            {"s3_prefix", sync.s3_prefix},
-            {"s3_access_key", sync.s3_access_key},
-            {"s3_secret_key", sync.s3_secret_key}}},
           {"quanpin",
            {{"autocorrect_transposition", GetConfiguredQuanpinAutocorrectTransposition()},
             {"autocorrect_neighbor", GetConfiguredQuanpinAutocorrectNeighbor()},
             {"autocorrect_deletion", GetConfiguredQuanpinAutocorrectDeletion()},
             {"autocorrect_insertion", GetConfiguredQuanpinAutocorrectInsertion()},
-            {"autocorrect_marker", GetConfiguredQuanpinAutocorrectMarker()}}},
-          {"statistics",
-           {{"enabled", GetConfiguredStatisticsEnabled()}, {"retention", GetConfiguredStatisticsRetention()}}}}}}};
-    payload["data"]["voice_input"]["polish_presets"] = std::move(polish_presets);
+            {"autocorrect_marker", GetConfiguredQuanpinAutocorrectMarker()}}}}};
     payload["protocolVersion"] = metasequoia::webview::Version;
     const std::string serialized = payload.dump();
     if (!metasequoia::webview::Validate(json::parse(serialized), "server"))
@@ -675,10 +371,10 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
     return string_to_wstring(serialized);
 }
 
-SerialTaskQueue::Completion ConfigCompletion(bool refresh_skin_catalog = false, bool force_snapshot = false)
+SerialTaskQueue::Completion ConfigCompletion(bool force_snapshot = false)
 {
-    TraceStartup(refresh_skin_catalog ? "worker: BuildConfigMessage(skins) begin" : "worker: BuildConfigMessage begin");
-    auto message = BuildConfigMessage(refresh_skin_catalog);
+    TraceStartup("worker: BuildConfigMessage begin");
+    auto message = BuildConfigMessage();
     TraceStartup("worker: BuildConfigMessage end");
     const bool light = ResolveConfiguredTheme(GetConfiguredThemeSettings()) == "light";
     return [message = std::move(message), light, linger = GetConfiguredSettingsWindowLinger(), force_snapshot] {
@@ -702,11 +398,11 @@ SerialTaskQueue::Completion ConfigCompletion(bool refresh_skin_catalog = false, 
     };
 }
 
-void PostConfig(bool refresh_skin_catalog = false)
+void PostConfig()
 {
     if (!g_worker || g_closing)
         return;
-    g_worker->Submit([refresh_skin_catalog] { return ConfigCompletion(refresh_skin_catalog); });
+    g_worker->Submit([] { return ConfigCompletion(); });
 }
 
 bool ApplyConfigUpdate(const json::object &data)
@@ -744,73 +440,11 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredPunctuationLock(json::value_to<std::string>(data.at("value")));
     constexpr std::string_view input_section_prefix = "input.";
     constexpr std::string_view fuzzy_prefix = "input.fuzzy_";
-    // 精确分支必须在前：总开关键同样命中 fuzzy_ 前缀，不能靠 prefix setter 拒绝它。
     if (path == "input.fuzzy_pinyin")
         return SetConfiguredFuzzyPinyinEnabled(json::value_to<bool>(data.at("value")));
     if (path.rfind(fuzzy_prefix, 0) == 0)
         return SetConfiguredFuzzyPinyinRule(path.substr(input_section_prefix.size()),
                                             json::value_to<bool>(data.at("value")));
-    if (path == "appearance.tsf_preedit_style")
-        return SetConfiguredTsfPreeditStyle(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.settings_window_linger")
-        return SetConfiguredSettingsWindowLinger(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.settings_launch_animation")
-        return SetConfiguredSettingsLaunchAnimation(json::value_to<bool>(data.at("value")));
-    if (path == "appearance.candidate_window_layout")
-        return SetConfiguredCandidateWindowLayout(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.candidate_window_follow_cursor")
-        return SetConfiguredCandidateWindowFollowCursor(json::value_to<bool>(data.at("value")));
-    if (path == "appearance.candidate_window_fit_content")
-        return SetConfiguredCandidateWindowFitContent(json::value_to<bool>(data.at("value")));
-    if (path == "appearance.candidate_window_single_line")
-        return SetConfiguredCandidateWindowSingleLine(json::value_to<bool>(data.at("value")));
-    if (path == "appearance.candidate_window_fixed_width")
-        return SetConfiguredCandidateWindowFixedWidth(json::value_to<bool>(data.at("value")));
-    if (path == "appearance.candidate_window_fixed_width_ratio")
-    {
-        const json::value &value = data.at("value");
-        const double ratio = value.is_double() ? value.as_double() : static_cast<double>(value.as_int64());
-        return SetConfiguredCandidateWindowFixedWidthRatio(ratio);
-    }
-    if (path == "appearance.candidate_window_fixed_height")
-        return SetConfiguredCandidateWindowFixedHeight(json::value_to<bool>(data.at("value")));
-    if (path == "appearance.candidate_skin")
-        return SetConfiguredCandidateSkin(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.candidate_window_preedit_style")
-        return SetConfiguredCandidateWindowPreeditStyle(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.candidate_fixed_badge")
-        return SetConfiguredCandidateFixedBadge(json::value_to<bool>(data.at("value")));
-    if (path == "appearance.candidate_fixed_badge_style")
-        return SetConfiguredCandidateFixedBadgeStyle(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.candidate_ai_badge_style")
-        return SetConfiguredCandidateAiBadgeStyle(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.page_size")
-        return SetConfiguredCandidatePageSize(static_cast<int>(data.at("value").as_int64()));
-    if (path == "appearance.font")
-        return SetConfiguredCandidateFont(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.fallback_fonts")
-        return SetConfiguredCandidateFallbackFonts(
-            json::value_to<std::vector<std::string>>(json::parse(json::value_to<std::string>(data.at("value")))));
-    if (path == "appearance.font_size")
-        return SetConfiguredCandidateFontSize(static_cast<int>(data.at("value").as_int64()));
-    if (path == "appearance.candidate_window_preedit_font_size")
-        return SetConfiguredCandidateWindowPreeditFontSize(static_cast<int>(data.at("value").as_int64()));
-    if (path == "appearance.cand_text_color")
-        return SetConfiguredCandidateTextColor(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.theme_mode")
-        return SetConfiguredThemeMode(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.theme_settings")
-        return SetConfiguredThemeSettings(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.theme_cand")
-        return SetConfiguredThemeCand(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.theme_ftb")
-        return SetConfiguredThemeFtb(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.theme_menu")
-        return SetConfiguredThemeMenu(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.theme_emoji")
-        return SetConfiguredThemeEmoji(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.theme_voice")
-        return SetConfiguredThemeVoice(json::value_to<std::string>(data.at("value")));
     if (path == "general.floating_toolbar")
         return SetConfiguredFloatingToolbarEnabled(json::value_to<bool>(data.at("value")));
     if (path == "general.caret_state_indicator")
@@ -823,51 +457,14 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredDiagnosticLogEnabled(json::value_to<bool>(data.at("value")));
     if (path == "general.tsf_diagnostic_log")
         return SetConfiguredTsfDiagnosticLogEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "statistics.enabled")
-        return SetConfiguredStatisticsEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "statistics.retention")
-        return SetConfiguredStatisticsRetention(json::value_to<std::string>(data.at("value")));
-    if (path == "general.floating_toolbar_scale")
-    {
-        const json::value &value = data.at("value");
-        const double scale = value.is_double() ? value.as_double() : static_cast<double>(value.as_int64());
-        return SetConfiguredFloatingToolbarScale(scale);
-    }
-    if (path == "general.floating_toolbar_font_size")
-        return SetConfiguredFloatingToolbarFontSize(static_cast<int>(data.at("value").as_int64()));
-    // Must precede the item prefix below, which would reject these as unknown items.
     if (path == "general.floating_toolbar_auto_hide")
         return SetConfiguredFloatingToolbarAutoHide(json::value_to<bool>(data.at("value")));
     if (path == "general.floating_toolbar_auto_hide_delay")
         return SetConfiguredFloatingToolbarAutoHideDelay(static_cast<int>(data.at("value").as_int64()));
-    if (path == "general.floating_toolbar_shadow")
-        return SetConfiguredFloatingToolbarShadow(json::value_to<bool>(data.at("value")));
     constexpr std::string_view toolbar_prefix = "general.floating_toolbar_";
     if (path.rfind(toolbar_prefix, 0) == 0)
         return SetConfiguredFloatingToolbarItemEnabled(path.substr(toolbar_prefix.size()),
                                                        json::value_to<bool>(data.at("value")));
-    if (path == "general.cloud_candidates")
-        return SetConfiguredCloudCandidatesEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "association.sentence_wordlattice")
-        return SetConfiguredAssocSentenceWordLattice(json::value_to<bool>(data.at("value")));
-    if (path == "association.sentence_google")
-        return SetConfiguredAssocSentenceGoogle(json::value_to<bool>(data.at("value")));
-    if (path == "association.sentence_neural_desktop")
-        return SetConfiguredAssocSentenceNeuralDesktop(json::value_to<bool>(data.at("value")));
-    if (path == "association.context_candidate_rerank")
-        return SetConfiguredAssocContextCandidateRerank(json::value_to<bool>(data.at("value")));
-    if (path == "association.prefix_completion")
-        return SetConfiguredAssocPrefixCompletion(json::value_to<bool>(data.at("value")));
-    if (path == "association.sentence_neural_keyboard")
-        return SetConfiguredAssocSentenceNeuralKeyboard(json::value_to<bool>(data.at("value")));
-    if (path == "association.sentence_show_next_on_duplicate")
-        return SetConfiguredAssocSentenceShowNextOnDuplicate(json::value_to<bool>(data.at("value")));
-    if (path == "association.sentence_source_badge")
-        return SetConfiguredAssocSentenceSourceBadge(json::value_to<bool>(data.at("value")));
-    if (path == "association.sentence_collocation_enabled")
-        return SetConfiguredAssocSentenceCollocationEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "association.sentence_collocation_model")
-        return SetConfiguredAssocSentenceCollocationModel(json::value_to<std::string>(data.at("value")));
     if (path == "dr_dict.enabled")
         return SetConfiguredDrDictEnabled(json::value_to<bool>(data.at("value")));
     if (path == "dr_dict.lookup_candidate_ctrl_shift_enter")
@@ -920,35 +517,9 @@ bool ApplyConfigUpdate(const json::object &data)
         const std::string key = path.substr(12);
         const json::value &value = data.at("value");
         if (value.is_bool())
-        {
             return SetConfiguredVoiceInputBool(key, json::value_to<bool>(value));
-        }
         if (value.is_string())
             return SetConfiguredVoiceInputString(key, json::value_to<std::string>(value));
-        return false;
-    }
-    if (path.rfind("ai_assistant.", 0) == 0)
-    {
-        std::string key = path.substr(13);
-        const json::value &value = data.at("value");
-        // `endpoint@<id>` / `model@<id>`：设置页按服务商写槽位。@ 不会出现在任何配置键名里，
-        // 用它在一条 configUpdate 里指明目标服务商，宿主据此判断单值键要不要跟着改，
-        // 不必拿后端此刻的活动服务商去猜页面在说哪一家。
-        const size_t at = key.find('@');
-        if (at != std::string::npos)
-        {
-            const std::string field = key.substr(0, at);
-            const std::string provider = key.substr(at + 1);
-            if ((field != "endpoint" && field != "model") || provider.empty() || !value.is_string())
-                return false;
-            return SetConfiguredAiAssistantProviderValue(provider, field, json::value_to<std::string>(value));
-        }
-        if (value.is_bool())
-            return SetConfiguredAiAssistantBool(key, json::value_to<bool>(value));
-        if (value.is_string())
-            return SetConfiguredAiAssistantString(key, json::value_to<std::string>(value));
-        if (value.is_int64())
-            return SetConfiguredAiAssistantInt(key, static_cast<int>(value.as_int64()));
         return false;
     }
     if (path.rfind("network.", 0) == 0)
@@ -956,18 +527,6 @@ bool ApplyConfigUpdate(const json::object &data)
         const json::value &value = data.at("value");
         return value.is_string() && SetConfiguredNetworkString(path.substr(std::string("network.").size()),
                                                                json::value_to<std::string>(value));
-    }
-    if (path.rfind("sync.", 0) == 0)
-    {
-        const json::value &value = data.at("value");
-        const std::string key = path.substr(std::string("sync.").size());
-        if (value.is_bool())
-            return SetConfiguredSyncBool(key, json::value_to<bool>(value));
-        if (value.is_int64())
-            return SetConfiguredSyncInt(key, static_cast<int>(value.as_int64()));
-        if (value.is_string())
-            return SetConfiguredSyncString(key, json::value_to<std::string>(value));
-        return false;
     }
     if (path == "quanpin.autocorrect_transposition")
         return SetConfiguredQuanpinAutocorrectTransposition(json::value_to<bool>(data.at("value")));
@@ -1017,193 +576,6 @@ bool CopyTextToClipboard(HWND hwnd, const std::wstring &text)
     return true;
 }
 
-std::filesystem::path StatisticsDatabasePath()
-{
-    return std::filesystem::path(CommonUtils::get_ime_data_path_w()) / L"stats.db";
-}
-
-// The local calendar day "today" is bucketed into. GetLocalTime resolves the
-// current timezone and DST, matching the Server-side aggregator's resolver.
-int LocalTodayDayKey()
-{
-    SYSTEMTIME now{};
-    GetLocalTime(&now);
-    return MsimeStats::DayKeyOf(now.wYear, now.wMonth, now.wDay);
-}
-
-json::object OverviewToJson(const MsimeStats::Overview &overview)
-{
-    json::object categories;
-    categories["cjk"] = overview.categories.cjk;
-    categories["latin"] = overview.categories.latin;
-    categories["digit"] = overview.categories.digit;
-    categories["punct"] = overview.categories.punct;
-    categories["other"] = overview.categories.other;
-
-    json::array hourly;
-    hourly.reserve(overview.today_hourly.size());
-    for (const int64_t chars : overview.today_hourly)
-        hourly.push_back(json::value(chars));
-
-    json::array daily;
-    daily.reserve(overview.daily.size());
-    for (const MsimeStats::DailyRow &row : overview.daily)
-    {
-        json::object entry;
-        entry["dayKey"] = row.day_key;
-        entry["cjk"] = row.cjk;
-        entry["latin"] = row.latin;
-        entry["digit"] = row.digit;
-        entry["punct"] = row.punct;
-        entry["other"] = row.other;
-        entry["activeMs"] = row.active_ms;
-        entry["firstWordHits"] = row.first_word_hits;
-        entry["firstWordTotal"] = row.first_word_total;
-        daily.push_back(std::move(entry));
-    }
-
-    json::object result;
-    result["hasData"] = overview.has_data;
-    result["firstDayKey"] = overview.first_day_key;
-    result["lastDayKey"] = overview.last_day_key;
-    result["days"] = overview.days;
-    result["totalChars"] = overview.total_chars;
-    result["totalActiveMs"] = overview.total_active_ms;
-    result["todayDayKey"] = overview.today_day_key;
-    result["todayChars"] = overview.today_chars;
-    result["todayActiveMs"] = overview.today_active_ms;
-    result["averagePerDay"] = overview.average_per_day;
-    result["currentStreak"] = overview.current_streak;
-    result["longestStreak"] = overview.longest_streak;
-    result["bestDayKey"] = overview.best_day_key;
-    result["bestDayChars"] = overview.best_day_chars;
-    result["todaySpeed"] = overview.today_speed;
-    result["averageSpeed"] = overview.average_speed;
-    result["fastestSpeed"] = overview.fastest_speed;
-    result["fastestDayKey"] = overview.fastest_day_key;
-    // optional 留空时写 JSON null：设置页按「无测量」渲染，绝不读成 0%。boost::json
-    // 不认识 std::optional，须显式落成数值或 null。
-    if (overview.today_first_word_ratio)
-    {
-        result["todayFirstWordRatio"] = *overview.today_first_word_ratio;
-    }
-    else
-    {
-        result["todayFirstWordRatio"] = json::value(nullptr);
-    }
-    if (overview.total_first_word_ratio)
-    {
-        result["totalFirstWordRatio"] = *overview.total_first_word_ratio;
-    }
-    else
-    {
-        result["totalFirstWordRatio"] = json::value(nullptr);
-    }
-    result["todayFirstWordTotal"] = overview.today_first_word_total;
-    result["categories"] = std::move(categories);
-    result["todayHourly"] = std::move(hourly);
-    result["daily"] = std::move(daily);
-    return result;
-}
-
-// Handles one statistics request on the worker thread. Each request opens the
-// store, uses it and closes it: the settings process can exit at any time, the
-// store carries no cross-request state, and all requests are serialised by the
-// single serial task queue, so no in-process lock is needed. WAL plus the
-// store's busy timeout arbitrate with the Server process that writes the same
-// file.
-json::object HandleStatsRequest(const json::object &data, HWND hwnd)
-{
-    const std::string request_id = json::value_to<std::string>(data.at("requestId"));
-    const std::string action = json::value_to<std::string>(data.at("action"));
-    json::object response;
-    response["requestId"] = request_id;
-    response["action"] = action;
-    response["ok"] = true;
-    response["message"] = "成功";
-
-    if (action == "openDirectory")
-    {
-        const std::filesystem::path directory = StatisticsDatabasePath().parent_path();
-        std::error_code error_code;
-        std::filesystem::create_directories(directory, error_code);
-        ShellExecuteW(hwnd, L"open", directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        response["message"] = "已打开数据目录";
-        return response;
-    }
-    if (action != "overview" && action != "clearAll")
-    {
-        response["ok"] = false;
-        response["message"] = "未知的统计操作。";
-        return response;
-    }
-
-    // The missing-file check is the observable half of "recording is off by
-    // default": Store::Open always opens with SQLITE_OPEN_CREATE, so merely
-    // browsing statistics must not create stats.db.
-    std::error_code exists_error;
-    const std::filesystem::path database_path = StatisticsDatabasePath();
-    const bool database_exists = std::filesystem::exists(database_path, exists_error) && !exists_error;
-    std::unique_ptr<MsimeStats::Store> store;
-    if (database_exists)
-    {
-        std::string error;
-        store = MsimeStats::Store::Open(database_path, error);
-        if (!store)
-        {
-            response["ok"] = false;
-            response["message"] = "无法打开统计数据库：" + error;
-            return response;
-        }
-    }
-
-    const int today = LocalTodayDayKey();
-    if (action == "clearAll")
-    {
-        int64_t removed_days = 0;
-        if (store)
-        {
-            std::string error;
-            if (!store->ClearAll(removed_days, error))
-            {
-                response["ok"] = false;
-                response["message"] = "清空统计数据失败：" + error;
-                return response;
-            }
-        }
-        response["removedDays"] = removed_days;
-        response["message"] =
-            removed_days > 0 ? "已清空 " + std::to_string(removed_days) + " 天数据" : "没有需要清空的数据";
-    }
-
-    MsimeStats::Overview overview;
-    if (store)
-    {
-        std::vector<MsimeStats::DailyRow> daily;
-        std::vector<MsimeStats::HourlyRow> hourly;
-        std::string error;
-        if (!store->DailyRows(daily, error) || !store->HourlyRows(today, hourly, error))
-        {
-            response["ok"] = false;
-            response["message"] = "读取统计数据失败：" + error;
-            return response;
-        }
-        overview = MsimeStats::ComputeOverview(daily, hourly, today);
-    }
-    else
-    {
-        // Derive the empty overview through the same path so the JSON shape is
-        // identical (24 zeroed hour buckets, zeroed categories).
-        overview = MsimeStats::ComputeOverview({}, {}, today);
-    }
-    response["overview"] = OverviewToJson(overview);
-    if (action == "overview")
-        response["message"] = "已加载统计数据";
-    return response;
-}
-
-// The settings window posts its requests as webview-contract client messages, validated here
-// against the same contract as every other surface.
 void HandleClientMessage(HWND hwnd, const std::string &raw)
 {
     if (g_closing || !g_worker)
@@ -1220,24 +592,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
             TraceStartup("ui: configRequest");
             // A snapshot sent before the new document installed its listener may be lost.
             g_last_config_message.clear();
-            PostConfig(false);
-            PostMessageW(hwnd, kScanSkinCatalog, 0, 0);
-        }
-        else if (type == "skinCatalogRequest")
-        {
-            g_worker->Submit([] {
-                auto completion = ConfigCompletion(true);
-                NotifyImeServerCandidateSkinRefresh();
-                return completion;
-            });
-        }
-        else if (type == "openSkinDirectory")
-        {
-            const std::filesystem::path skins = std::filesystem::path(CommonUtils::get_ime_data_path_w()) / L"skins";
-            std::error_code ec;
-            std::filesystem::create_directories(skins, ec);
-            if (!ec)
-                ShellExecuteW(hwnd, L"open", skins.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            PostConfig();
         }
         else if (type == "openLogDirectory")
         {
@@ -1249,38 +604,11 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
             if (!ec)
                 ShellExecuteW(hwnd, L"open", logs.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }
-        else if (type == "collocationModelDownload")
-        {
-            // 后台线程下载，进度随下一次配置快照回给页面；页面在下载态轮询 configRequest。
-            // 忙碌（其他模型在下载）时 StartDownload 拒绝，页面在下载态禁用其余下载按钮。
-            collocation::StartDownload(json::value_to<std::string>(value.at("data").at("modelId")));
-            PostConfig(false);
-        }
-        else if (type == "collocationModelDelete")
-        {
-            // 下载中与当前生效解析的 id 在 DeleteModel 里拒绝；无论成败都回快照刷新列表。
-            collocation::DeleteModel(json::value_to<std::string>(value.at("data").at("modelId")));
-            PostConfig(false);
-        }
-        else if (type == "collocationModelImport")
-        {
-            // 应用内下载太慢时，用户可以用浏览器下好再导入；选择对话框在 UI 线程模态弹出，
-            // 复制与格式校验在后台线程，进度同样随快照回放（页面在 importing 态轮询）。
-            const std::string model_id = json::value_to<std::string>(value.at("data").at("modelId"));
-            const std::filesystem::path source = collocation::PromptForModelFile(hwnd);
-            if (!source.empty())
-                collocation::ImportModel(model_id, source);
-            PostConfig(false);
-        }
-        else if (type == "collocationModelStatusRequest")
-        {
-            PostConfig(false);
-        }
         else if (type == "localAsrModelDownload")
         {
             // 本地语音模型：缺什么补什么（运行库、VAD、模型），进度随快照回放，页面在忙碌态轮询。
             local_asr_download::StartDownload(json::value_to<std::string>(value.at("data").at("modelId")));
-            PostConfig(false);
+            PostConfig();
         }
         else if (type == "localAsrModelImport")
         {
@@ -1288,61 +616,16 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
             const std::filesystem::path source = local_asr_download::PromptForFile(hwnd);
             if (!source.empty())
                 local_asr_download::Import(model_id, source);
-            PostConfig(false);
+            PostConfig();
         }
         else if (type == "localAsrModelDelete")
         {
             local_asr_download::Delete(json::value_to<std::string>(value.at("data").at("modelId")));
-            PostConfig(false);
+            PostConfig();
         }
         else if (type == "localAsrModelStatusRequest")
         {
-            PostConfig(false);
-        }
-        else if (type == "neuralModelDownload")
-        {
-            // 与八股文模型同一套：后台下载，进度随快照回放，页面在下载态轮询。
-            neural_model::StartDownload();
-            PostConfig(false);
-        }
-        else if (type == "neuralModelImport")
-        {
-            const std::filesystem::path source = neural_model::PromptForModelFile(hwnd);
-            if (!source.empty())
-                neural_model::ImportModel(source);
-            PostConfig(false);
-        }
-        else if (type == "neuralModelDelete")
-        {
-            neural_model::DeleteModel();
-            PostConfig(false);
-        }
-        else if (type == "neuralModelStatusRequest")
-        {
-            PostConfig(false);
-        }
-        else if (type == "latticeModelDownload")
-        {
-            // 词格语言模型 sc.lm，与神经模型同一套：后台下载，进度随快照回放，页面在下载态轮询。
-            lattice_model::StartDownload();
-            PostConfig(false);
-        }
-        else if (type == "latticeModelImport")
-        {
-            const std::filesystem::path source = lattice_model::PromptForModelFile(hwnd);
-            if (!source.empty())
-                lattice_model::ImportModel(source);
-            PostConfig(false);
-        }
-        else if (type == "latticeModelDelete")
-        {
-            // Server 映射着文件时删不掉，DeleteModel 改留删除标记，快照里 deletePending 提示重启。
-            lattice_model::DeleteModel();
-            PostConfig(false);
-        }
-        else if (type == "latticeModelStatusRequest")
-        {
-            PostConfig(false);
+            PostConfig();
         }
         else if (type == "configUpdate")
         {
@@ -1352,111 +635,12 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 const std::string path = json::value_to<std::string>(data.at("path"));
                 // The shortcut editor waits for persisted state even for a failed/no-op write.
                 const bool force_snapshot = IsInputStateShortcutPath(path);
-                auto completion = ConfigCompletion(false, force_snapshot);
+                auto completion = ConfigCompletion(force_snapshot);
                 return [saved, completion = std::move(completion)] {
                     completion();
                     if (!saved)
                         ShowSettingsFailure(L"设置保存失败，请重试");
                 };
-            });
-        }
-        else if (type == "apiCredentialTest")
-        {
-            const auto &data = value.at("data").as_object();
-            const std::string request_id = json::value_to<std::string>(data.at("requestId"));
-            ApiCredentialTest::Request request;
-            request.service = json::value_to<std::string>(data.at("service"));
-            for (const auto &[key, item] : data.at("config").as_object())
-            {
-                if (item.is_string())
-                    request.config.emplace(std::string(key), json::value_to<std::string>(item));
-            }
-            g_worker->Submit([request_id, request = std::move(request)]() -> SerialTaskQueue::Completion {
-                ApiCredentialTest::Result result;
-                try
-                {
-                    result = ApiCredentialTest::Run(request);
-                }
-                catch (...)
-                {
-                    result = {false, "测试失败：内部错误。"};
-                }
-                json::value response = {{"type", "apiCredentialTestResult"},
-                                        {"requestId", request_id},
-                                        {"ok", result.ok},
-                                        {"message", result.message},
-                                        {"protocolVersion", metasequoia::webview::Version}};
-                if (!metasequoia::webview::Validate(response, "server"))
-                    throw std::runtime_error("Invalid API credential test response");
-                auto message = string_to_wstring(json::serialize(response));
-                return [message = std::move(message)] { PostToPage(message); };
-            });
-        }
-        else if (type == "apiModelList")
-        {
-            const auto &data = value.at("data").as_object();
-            const std::string request_id = json::value_to<std::string>(data.at("requestId"));
-            ApiCredentialTest::Request request;
-            request.service = json::value_to<std::string>(data.at("service"));
-            for (const auto &[key, item] : data.at("config").as_object())
-            {
-                if (item.is_string())
-                    request.config.emplace(std::string(key), json::value_to<std::string>(item));
-            }
-            g_worker->Submit([request_id, request = std::move(request)]() -> SerialTaskQueue::Completion {
-                ApiCredentialTest::ModelListResult result;
-                try
-                {
-                    result = ApiCredentialTest::FetchModels(request);
-                }
-                catch (...)
-                {
-                    result = {false, "获取模型列表失败：内部错误。", {}};
-                }
-                json::array models_array;
-                for (const auto &m : result.models)
-                    models_array.push_back(json::value(m));
-                json::value response = {{"type", "apiModelListResult"},
-                                        {"requestId", request_id},
-                                        {"ok", result.ok},
-                                        {"message", result.message},
-                                        {"models", std::move(models_array)},
-                                        {"protocolVersion", metasequoia::webview::Version}};
-                if (!metasequoia::webview::Validate(response, "server"))
-                    throw std::runtime_error("Invalid API model list response");
-                auto message = string_to_wstring(json::serialize(response));
-                return [message = std::move(message)] { PostToPage(message); };
-            });
-        }
-        else if (type == "aiProviderSync")
-        {
-            const auto &data = value.at("data").as_object();
-            const std::string request_id = json::value_to<std::string>(data.at("requestId"));
-            std::vector<AiAssistant::AiProvider> entries;
-            for (const auto &item : data.at("entries").as_array())
-            {
-                const auto &object = item.as_object();
-                AiAssistant::AiProvider entry;
-                entry.id = json::value_to<std::string>(object.at("id"));
-                entry.name = json::value_to<std::string>(object.at("name"));
-                entry.endpoint = json::value_to<std::string>(object.at("endpoint"));
-                entry.token = json::value_to<std::string>(object.at("token"));
-                entry.model = json::value_to<std::string>(object.at("model"));
-                entries.push_back(std::move(entry));
-            }
-            const bool ok = SetAiAssistantProviders(entries);
-            const std::string result_message = ok ? "已保存 " + std::to_string(entries.size()) + " 个服务商"
-                                                  : "保存失败：服务商列表为空或包含无效条目。";
-            json::value response = {{"type", "aiProviderSyncResult"},
-                                    {"requestId", request_id},
-                                    {"ok", ok},
-                                    {"message", result_message},
-                                    {"protocolVersion", metasequoia::webview::Version}};
-            if (!metasequoia::webview::Validate(response, "server"))
-                throw std::runtime_error("Invalid AI provider sync response");
-            auto message = string_to_wstring(json::serialize(response));
-            g_worker->Submit([message = std::move(message)]() -> SerialTaskQueue::Completion {
-                return [message] { PostToPage(message); };
             });
         }
         else if (type == "restartServer")
@@ -1541,7 +725,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                             // g_worker may already be stopping after the window closed; PostConfig
                             // checks that itself and never touches a dead queue.
                             if (refresh)
-                                PostConfig(true);
+                                PostConfig();
                         };
                     });
                 }
@@ -1549,189 +733,6 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 {
                     g_user_data_backup_busy.store(false);
                     post_done(action, false, "用户数据备份失败，请重试。");
-                }
-            }
-        }
-        else if (type == "userDataSyncRequest")
-        {
-            const auto &data = value.at("data").as_object();
-            const std::string request_id = json::value_to<std::string>(data.at("requestId"));
-            const std::string action = json::value_to<std::string>(data.at("action"));
-            const std::string device_id =
-                data.contains("deviceId") ? json::value_to<std::string>(data.at("deviceId")) : std::string();
-            const auto post_sync = [](const std::string &request_id, const std::string &action, const bool ok,
-                                      const std::string &message, const json::array &devices,
-                                      const bool include_devices, const std::string &local_device_id) {
-                json::value response = {{"type", "userDataSyncResponse"},
-                                        {"requestId", request_id},
-                                        {"action", action},
-                                        {"ok", ok},
-                                        {"message", message},
-                                        {"protocolVersion", metasequoia::webview::Version}};
-                // 列表类回执必须始终带 devices，哪怕是空数组：页面靠它判断"云端已经清空"
-                // 并重建设备列表。只在非空时下发会让旧行留在界面上。
-                if (include_devices)
-                    response.as_object()["devices"] = devices;
-                if (!local_device_id.empty())
-                    response.as_object()["localDeviceId"] = local_device_id;
-                if (metasequoia::webview::Validate(response, "server"))
-                    PostToSettingsPage(response);
-            };
-            if (action != "probe" && action != "listDevices" && action != "upload" && action != "download")
-            {
-                post_sync(request_id, action, false, "未知的同步操作。", json::array{}, false, {});
-            }
-            else if (g_user_data_sync_busy.exchange(true))
-            {
-                // 上传会生成完整归档、下载会覆盖本地数据，两者都不能并行。
-                post_sync(request_id, action, false, "已有同步操作正在进行，请稍后再试。", json::array{}, false, {});
-            }
-            else
-            {
-                try
-                {
-                    const bool submitted = g_worker->Submit([request_id, action, device_id,
-                                                             post_sync]() -> SerialTaskQueue::Completion {
-                        std::string message;
-                        bool ok = false;
-                        json::array devices;
-                        bool import_after_download = false;
-                        std::filesystem::path downloaded;
-                        std::string local_device_id;
-                        // 本机设备标识不依赖 store 是否构造成功：probe / upload 失败时也要能标出
-                        // 本机那一行并禁用它的「恢复…」，否则用户可以对自己的快照点恢复。
-                        {
-                            std::string id_message;
-                            local_device_id = user_data_sync::LoadOrCreateDeviceId(
-                                std::filesystem::path(CommonUtils::get_ime_data_path_w()), id_message);
-                        }
-                        try
-                        {
-                            const SyncConfig config = GetConfiguredSync();
-                            auto store = MakeSyncStore(config, action == "probe", message);
-                            if (!store)
-                            {
-                                // MakeSyncStore 已经把原因写进 message。
-                            }
-                            else
-                            {
-                                user_data_sync::SyncOptions options;
-                                options.keep_snapshots = config.keep_snapshots;
-                                options.include_models = config.include_models;
-                                user_data_sync::SyncService service(
-                                    std::move(store), std::filesystem::path(CommonUtils::get_ime_data_path_w()),
-                                    options);
-                                if (action == "probe")
-                                {
-                                    ok = service.Probe(message);
-                                }
-                                else if (action == "listDevices")
-                                {
-                                    std::vector<user_data_sync::DeviceInfo> listed;
-                                    ok = service.ListDevices(listed, message);
-                                    for (const user_data_sync::DeviceInfo &info : listed)
-                                    {
-                                        devices.push_back(json::value{{"deviceId", info.device_id},
-                                                                      {"hostname", info.hostname},
-                                                                      {"uploadedUnix", info.uploaded_unix},
-                                                                      {"size", static_cast<std::int64_t>(info.size)}});
-                                    }
-                                }
-                                else if (action == "upload")
-                                {
-                                    const SettingsUserDataBackup::Context context =
-                                        SettingsUserDataBackup::DefaultContext();
-                                    const SettingsUserDataBackup::Hooks hooks =
-                                        SettingsUserDataBackup::ProductionHooks();
-                                    // 上传不重算凭据：归档里的 config.toml 在写之前就被清洗掉，
-                                    // 远端永远不会出现 DPAPI 密文。
-                                    const user_data_sync::UploadResult result = service.Upload(
-                                        [&context, &hooks, include_models = config.include_models](
-                                            const std::filesystem::path &destination, std::string &build_message) {
-                                            return SettingsUserDataBackup::ExportSanitized(
-                                                context, destination, include_models, hooks,
-                                                [](const std::string &text) {
-                                                    return user_data_sync::StripCredentials(text);
-                                                },
-                                                build_message);
-                                        },
-                                        {});
-                                    ok = result.ok;
-                                    message = result.message;
-                                }
-                                else // download
-                                {
-                                    const user_data_sync::DownloadResult result = service.Download(device_id, {});
-                                    ok = result.ok;
-                                    message = result.message;
-                                    if (result.ok)
-                                    {
-                                        downloaded = result.archive;
-                                        import_after_download = true;
-                                    }
-                                }
-                            }
-                        }
-                        catch (...)
-                        {
-                            ok = false;
-                            message = "同步操作失败，请重试。";
-                        }
-                        // 恢复的落位必须在 worker 上做：Import 会停 Server 并等待进程退出，
-                        // 对 Server 与 Watchdog 各等最多 15 秒。放到 Completion（UI 线程）会把
-                        // 设置窗口冻住整段时间，和 userDataBackupRequest 的既有做法也不一致。
-                        if (import_after_download && ok)
-                        {
-                            std::string import_message;
-                            try
-                            {
-                                SettingsUserDataBackup::MergeImportReport report;
-                                ok = SettingsUserDataBackup::ImportMerging(
-                                    downloaded, SettingsUserDataBackup::ProductionHooks(), report, import_message);
-                                // 合并后的配置已经落盘，设置进程要跟上磁盘。
-                                InitImeConfig();
-                                if (ok)
-                                {
-                                    // 日志合并了但没回放时要说清楚：墓碑与远端权重要等下次
-                                    // 安装才生效，不能只报"已恢复"。
-                                    import_message = report.replay_skipped
-                                                         ? "已从云端恢复并导入。部分词条改动要等下次安装时才生效。"
-                                                         : "已从云端恢复并导入。";
-                                }
-                            }
-                            catch (...)
-                            {
-                                ok = false;
-                                import_message = "导入下载的备份失败，请重试。";
-                            }
-                            std::error_code remove_error;
-                            std::filesystem::remove(downloaded, remove_error);
-                            message = import_message;
-                            import_after_download = false;
-                        }
-                        return [request_id, action, ok, message = std::move(message), devices, local_device_id,
-                                post_sync] {
-                            g_user_data_sync_busy.store(false);
-                            post_sync(request_id, action, ok, message, devices, action == "listDevices",
-                                      local_device_id);
-                            // 配置被合并过才需要刷新快照；这里无法区分，统一刷一次代价很小。
-                            if (action == "download" && ok)
-                                PostConfig(true);
-                        };
-                    });
-                    // Submit 在队列已经停止时返回 false。不处理的话 busy 会永久停在 true，
-                    // 之后所有同步请求都回「已有同步操作正在进行」。
-                    if (!submitted)
-                    {
-                        g_user_data_sync_busy.store(false);
-                        post_sync(request_id, action, false, "设置窗口正在关闭，同步已取消。", json::array{}, false,
-                                  {});
-                    }
-                }
-                catch (...)
-                {
-                    g_user_data_sync_busy.store(false);
-                    post_sync(request_id, action, false, "同步操作失败，请重试。", json::array{}, false, {});
                 }
             }
         }
@@ -1888,30 +889,6 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                     return [serialized = std::move(serialized)] { PostToPage(serialized); };
                 });
         }
-        else if (type == "statsRequest")
-        {
-            const auto data = value.at("data").as_object();
-            g_worker->Submit([data, hwnd]() -> SerialTaskQueue::Completion {
-                json::object response;
-                try
-                {
-                    response = HandleStatsRequest(data, hwnd);
-                }
-                catch (...)
-                {
-                    response["ok"] = false;
-                    response["message"] = "统计操作失败，请重试";
-                }
-                response["requestId"] = data.at("requestId");
-                response["action"] = data.at("action");
-                response["type"] = "statsResponse";
-                response["protocolVersion"] = metasequoia::webview::Version;
-                if (!metasequoia::webview::Validate(response, "server"))
-                    throw std::runtime_error("Invalid statistics response");
-                auto message = string_to_wstring(json::serialize(response));
-                return [message = std::move(message)] { PostToPage(message); };
-            });
-        }
     }
     catch (const std::exception &)
     {
@@ -1980,7 +957,7 @@ std::optional<UINT> SettingsLingerTimeoutMs(const std::string &linger)
     return minutes * 60u * 1000u;
 }
 
-// 用户关闭窗口时走这里：只隐藏，驻留到 appearance.settings_window_linger 指定的时长才真正退出，
+// 用户关闭窗口时走这里：按当前行为关闭后立即退出。
 // 驻留期间重新打开不用再冷启动。隐藏期间停掉配置轮询，避免白拿 CPU。
 void HideSettings(HWND hwnd)
 {
@@ -2050,7 +1027,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
         ShowSection("voice");
         return 0;
     case kScanSkinCatalog:
-        PostConfig(true);
+        PostConfig();
         return 0;
     case WM_SETTINGCHANGE:
         if (l_param && lstrcmpiW(reinterpret_cast<LPCWSTR>(l_param), L"ImmersiveColorSet") == 0 && g_worker &&
@@ -2064,7 +1041,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
                 SerialTaskQueue::Completion completion;
                 try
                 {
-                    completion = ConfigCompletion(false, true);
+                    completion = ConfigCompletion(true);
                 }
                 catch (...)
                 { /* 不是用户操作，失败不弹框，下次广播或配置变化再同步。 */
@@ -2118,14 +1095,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
         {
             if (g_restart_refresh_remaining > 0)
                 --g_restart_refresh_remaining;
-            bool pending = false;
-            for (const auto &entry : collocation::GetModelStatuses())
-                pending = pending || entry.second.update_pending;
-            // 待更新已经被新 Server 落位，或兜底次数用完，就停；仍刷新一次让页面恢复。
-            if (!pending || g_restart_refresh_remaining <= 0)
+            if (g_restart_refresh_remaining <= 0)
                 KillTimer(hwnd, kRestartRefreshTimer);
             if (g_worker && !g_closing)
-                PostConfig(false);
+                PostConfig();
             return 0;
         }
         if (w_param == kConfigReloadTimer && g_worker && !g_closing && !g_reload_pending)
@@ -2153,17 +1126,6 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
         if (g_worker)
         {
             g_worker->Drain(!g_closing);
-            // 第一份快照真正下发之后才探测：此时页面已经有模型列表，探测结果回来只需刷新
-            // 快照。线程不碰 g_worker，避免进程退出时的生命周期竞争；窗口先关掉时消息自然丢弃。
-            if (!g_model_update_check_started && !g_closing && !g_last_config_message.empty())
-            {
-                g_model_update_check_started = true;
-                const HWND target = hwnd;
-                std::thread([target] {
-                    collocation::CheckForUpdates();
-                    PostMessageW(target, kModelUpdateChecked, 0, 0);
-                }).detach();
-            }
             if (g_closing && g_worker->Stopped())
             {
                 // The settings window leaves without destroying its window: see the
@@ -2171,10 +1133,6 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
                 PostQuitMessage(0);
             }
         }
-        return 0;
-    case kModelUpdateChecked:
-        // 探测线程只回一条消息，刷新快照仍在 worker 队列上做，UI 线程不被网络阻塞。
-        PostConfig(false);
         return 0;
     case WM_CLOSE:
         HideSettings(hwnd);
@@ -2290,7 +1248,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
         InitImeConfig();
         TraceStartup("worker: InitImeConfig end");
         // 上一次退出时没能落位的新版本在这里生效：此时还没有任何会话/映射。
-        collocation::ApplyPendingUpdates();
         initial_config->set_value(ResolveConfiguredTheme(GetConfiguredThemeSettings()) == "light");
         return ConfigCompletion();
     });

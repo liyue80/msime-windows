@@ -49,7 +49,7 @@ Dictionaries are not built in CI. They are downloaded from the release pinned in
 
 ## Privacy policy
 
-Some features of the program send data over the network, and cloud candidates are on by default. What each feature sends, its default, and how to turn it off are documented in [PRIVACY.md](../PRIVACY.md).
+The program does not upload user input or recordings. The only network access is user-requested download of on-device speech models; see [PRIVACY.md](../PRIVACY.md) for local data and network details.
 
 ## Reporting a problem
 

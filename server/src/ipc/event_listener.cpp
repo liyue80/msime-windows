@@ -10,10 +10,8 @@
 #include <utility>
 #include <unordered_map>
 #include "Ipc.h"
-#include "ipc/ai_context_policy.h"
 #include "ipc/candidate_text_policy.h"
 #include "ipc/traditional_variant_expansion_policy.h"
-#include "ipc/async_request_origin.h"
 #include "ipc/candidate_ui_owner.h"
 #include "defines/defines.h"
 #include "ipc.h"
@@ -28,8 +26,6 @@
 #include "window/caret_state_indicator.h"
 #include "window/caret_state_indicator_policy.h"
 #include "utils/ime_utils.h"
-#include "cloud/cloud_ime.h"
-#include "ai/ai_assistant.h"
 #include "config/ime_config.h"
 #include "engine/contracts/uiless_page.h"
 #include "conversion/chinese_converter.h"
@@ -38,7 +34,6 @@
 #include "ipc/event_listener_internal.h"
 #include "ipc/candidate_interaction_latch_policy.h"
 #include "ipc/candidate_render_sync.h"
-#include "ai/jev_candidate_policy.h"
 
 using namespace event_listener_detail;
 
@@ -321,7 +316,6 @@ void NoteCandidatePageVisibility(bool visible)
 // because there is nothing left to offer as candidates.
 void HideCandidateWindowAndDropItems()
 {
-    FanyNamedPipe::ResetRescoreRequeryBudget();
     Global::candidate_ui.set_items({});
     Global::candidate_ui.page_input.clear();
     Global::candidate_ui.page_prefix_end = 0;
@@ -335,18 +329,6 @@ namespace event_listener_detail
 
 namespace
 {
-std::mutex g_async_request_mutex;
-uint64_t g_cloud_generation = 0;
-uint64_t g_ai_generation = 0;
-AsyncRequestOrigin g_cloud_request_origin;
-AsyncRequestOrigin g_ai_request_origin;
-std::string g_ai_context;
-// g_ai_context 属于哪一次焦点会话。换了宿主进程（client_id）或焦点会话重新激活（activation_epoch）
-// 就清空，免得在一个应用里打的字被带进另一个应用的 AI 请求。
-uint64_t g_ai_context_client_id = 0;
-uint64_t g_ai_context_activation_epoch = 0;
-// 当前按键来自密码 / PIN 输入框（TSF 按 InputScope 判定）：不发 AI 请求，上屏也不进上下文。
-bool g_ai_sensitive_field = false;
 std::mutex g_status_snapshot_mutex;
 int g_latest_status_snapshot = -1;
 } // namespace
@@ -457,18 +439,6 @@ void PostCaretStateBadge(FanyImeUi::CaretStateBadge badge, int x, int y)
         delete request;
 }
 
-void UpdateCloudInput(const std::string &input, uint64_t client_id, uint64_t activation_epoch)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    const std::string effective_input = GetConfiguredCloudCandidatesEnabled() ? input : std::string{};
-    CloudIme::OnInputChanged(effective_input);
-    ++g_cloud_generation;
-    g_cloud_request_origin = effective_input.empty()
-                                 ? AsyncRequestOrigin{}
-                                 : AsyncRequestOrigin{client_id, activation_epoch, g_cloud_generation, effective_input};
-    if (!effective_input.empty() && g_inputSession)
-        g_cloud_request_origin.engine_query = g_inputSession->online_query();
-}
 
 } // namespace event_listener_detail
 
@@ -486,52 +456,6 @@ std::vector<std::string> SplitPinyin(const std::string &segmentation)
 
 namespace event_listener_detail
 {
-void UpdateAiInput(const std::string &identity, uint64_t client_id, uint64_t activation_epoch)
-{
-    ClearJevSelection();
-    std::lock_guard lock(g_async_request_mutex);
-    const AiAssistantConfig config = GetConfiguredAiAssistant();
-    const bool usable = config.enabled && g_inputSession &&
-                        g_inputSession->current_scheme_type() == SchemeType::Quanpin &&
-                        g_inputSession->is_all_complete_pure_pinyin() &&
-                        !identity.empty() && !g_ai_sensitive_field;
-    (void)0;
-    AiAssistant::Request request;
-    if (usable)
-    {
-        request.pinyin_segments = SplitPinyin(g_inputSession->get_pinyin_segmentation());
-        request.context = FanyImeIpc::StripCredentialLikeText(g_ai_context);
-        request.identity = identity;
-        request.config = config;
-        if (config.provider == "jev")
-            request.candidates = Jev::CandidatePool(g_inputSession->get_candidates(), request.pinyin_segments.size());
-    }
-    AiAssistant::OnInputChanged(std::move(request));
-    ++g_ai_generation;
-    g_ai_request_origin =
-        usable ? AsyncRequestOrigin{client_id, activation_epoch, g_ai_generation, identity} : AsyncRequestOrigin{};
-    if (usable)
-        g_ai_request_origin.engine_query = g_inputSession->online_query();
-}
-
-AsyncRequestOrigin FindCloudRequestOrigin(const std::string &input, uint64_t generation)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    if (g_cloud_request_origin.matches(input, generation))
-    {
-        return g_cloud_request_origin;
-    }
-    return {};
-}
-
-AsyncRequestOrigin FindAiRequestOrigin(const std::string &input, uint64_t generation)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    if (g_ai_request_origin.matches(input, generation))
-        return g_ai_request_origin;
-    return {};
-}
-
 namespace
 {
 bool ShouldConvertCandidateTextIn(const std::string &character_set)
@@ -631,40 +555,6 @@ FanyImeIpc::VariantChoiceScope CurrentVariantChoiceScope(const WordItem &item)
     return {ShownCandidateCharacterSet() == "traditional"};
 }
 
-WordItem WithFirstTraditionalSpelling(WordItem item)
-{
-    return FanyImeIpc::WithFirstTraditionalSpellingOf(std::move(item), CandidateListSpellingSettings());
-}
-
-void NoteAiContextKeySource(uint64_t client_id, uint64_t activation_epoch, bool sensitive_field)
-{
-    g_ai_sensitive_field = sensitive_field;
-    if (client_id == g_ai_context_client_id && activation_epoch == g_ai_context_activation_epoch)
-        return;
-    g_ai_context_client_id = client_id;
-    g_ai_context_activation_epoch = activation_epoch;
-    if (g_ai_context.empty())
-        return;
-    g_ai_context.clear();
-    if (g_inputSession)
-        g_inputSession->set_rescoring_context(g_ai_context);
-}
-
-// 每次提交都把上屏文本追加进 AI 联想的上下文，并按 UTF-8 边界裁剪到 kAiContextMaxBytes。
-// committed_word 是候选的内部文字，原样追加：上下文的读方按简体工作，不要传显示用的繁体。
-// 造词过程中每选中一段都会各自调用一次，因此这里只追加本次提交的那一段。
-void AppendAiContext(const std::string &committed_word)
-{
-    if (g_ai_sensitive_field)
-        return;
-    g_ai_context += committed_word;
-    g_ai_context = FanyImeIpc::TrimAiContextFront(std::move(g_ai_context));
-    // 同一份上屏历史也是神经整句重排的前文（青简那边叫 InputHistory）：下一次查询会随
-    // QueryRequest 下发到词典层。词典层自己按 RerankOptions::context_chars 取末尾若干字。
-    if (g_inputSession)
-        g_inputSession->set_rescoring_context(g_ai_context);
-}
-
 std::wstring BuildCreateWordPipePayload(const std::string &remaining_raw_input_with_cases,
                                         const std::string &current_output_text)
 {
@@ -694,11 +584,6 @@ void NoteCandidatePagePainted(uint64_t page_generation, bool visible, int shown_
 void NoteCandidatePageVisibility(bool visible)
 {
     event_listener_detail::NoteCandidatePageVisibility(visible);
-}
-
-void CancelCloudCandidateRequest()
-{
-    UpdateCloudInput("");
 }
 
 void RegisterStatusSnapshotWindow(HWND toolbar_window)
@@ -794,10 +679,7 @@ void PushUiLessCandidatesToOwner()
 
 void ClearState()
 {
-    ResetRescoreRequeryBudget();
     ClearCandidateUiOwner();
-    UpdateCloudInput("");
-    UpdateAiInput("");
     g_inputSession->reset_state();
     /* 造词的状态也要清理 */
     GlobalIme::composition.clear();

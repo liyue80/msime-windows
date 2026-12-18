@@ -7,7 +7,6 @@
 #include <cstdint>
 #include "ipc.h"
 #include "conversion/chinese_converter.h"
-#include "ipc/ai_context_policy.h"
 #include "ipc/candidate_render_sync.h"
 #include "ipc/candidate_selection_policy.h"
 #include "ipc/input_key_policy.h"
@@ -16,7 +15,6 @@
 #include "global/globals.h"
 #include "config/ime_config.h"
 #include "log/candidate_diag_log.h"
-#include "statistics/stats_candidate_capture.h"
 
 using namespace event_listener_detail;
 
@@ -229,25 +227,20 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         // 字母词（T恤）也不调频：拼音分表里没有它的行，调频改不到，只会白记选择计数（#1340）。
         // 长词前缀补全（#1343）的键比首选长，和同页候选不是一个读音，不按排位挪位置，选中时只在它自己的
         // 键下加权（见下面 EnqueueBumpPinyinWeightTask）。
-        bool needs_ranking_update = !curWordItem.latin_word && !curWordItem.prefix_completion &&
-                                    !is_first_page_first;
+        bool needs_ranking_update = !curWordItem.latin_word && !is_first_page_first;
         isNeedUpdateWeight = can_confirm_temporary_word || needs_ranking_update;
-        if (curWordItem.prefix_completion && !curWordItem.canonical_pinyin.empty())
-        {
-            EnqueueBumpPinyinWeightTask(curWordItem.canonical_pinyin, curWordItem.word, client_id, activation_epoch);
-        }
         // 首词命中率（任务 10-14-stats-first-word-hit-rate）：所有真正上屏的中文候选提交在这里
         // 计一次分母，首选（第 1 页第 1 位，即 is_first_page_first）同时 +1 分子。合成候选按
         // CountsTowardFirstWordSelection 的 source 门排除；普通路径的「造词中间段」这次键不上屏，
         // 在下面 isNeedCreateWord 判定后才记账，避免多算未上屏的段。
         // 计进去只会把命中率抬向 100%。
-        const bool counts_toward_first_word = count_first_word && MsimeStats::CountsTowardFirstWordSelection(curWordItem);
-        // 造词是分段选的：只要前面有一段没选首位，整次上屏就不算命中，否则最后一段（剩余部分
-        // 通常排第一）会把排序失败的提交记成命中。
+        (void)count_first_word;
         const bool was_creating_word_before_selection = GlobalIme::composition.creating_word.active;
         const bool prior_segments_first =
             !was_creating_word_before_selection || GlobalIme::composition.creating_word.all_segments_first;
         const bool first_word_hit = is_first_page_first && prior_segments_first;
+        // 造词是分段选的：只要前面有一段没选首位，整次上屏就不算命中，否则最后一段（剩余部分
+        // 通常排第一）会把排序失败的提交记成命中。
         Global::candidate_ui.selected_text = selected_page_word;
         std::string curWord = curWordItem.word;
         // 这一段上屏或接进造词的文字，与候选窗上显示的一致；要在推进组合、重建候选之前取。
@@ -255,105 +248,12 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         const FanyImeIpc::ChosenText curChosen = FanyImeIpc::ChosenTextOf(curWord, curOutputText, FirstSpellingOfText);
         const std::string curCharacterSet = ShownCandidateCharacterSet();
         std::string curWordPinyin = curWordItem.pinyin;
-        if (curWordItem.source == CandidateSource::Generated)
+        if (curWordItem.original_input)
         {
-            const FanyImeIpc::ChosenText prefix_chosen = CreatingWordChosenText();
-            const std::string committed_text =
-                FanyImeIpc::CommitTextAfterCreatingWordPrefix(prefix_chosen, curChosen, FirstSpellingOfText);
-            Global::candidate_ui.selected_text = string_to_wstring(committed_text);
-            // 整句候选走的是这条提前返回的捷径，到不了下面 creating_word 的收尾逻辑，
-            // 因此造好的词必须在这里落库，否则前缀 + 整句只上屏、学不到。没有前缀时
-            // 整句自己就是要落库的那条词：它在词库里没有行，下面的调频改不到它。
-            // 拼音两段都是 canonical quanpin（creating_word.pinyin 由
-            // append_canonical_pinyin 累积，lattice 候选的 canonical_pinyin 是整句 key），
-            // 直接按 '\'' 拼接即可；音节数与汉字数是否匹配由
-            // create_word_from_canonical_pinyin 自行校验，不匹配时安全地拒绝入库。
-            if (FanyImeIpc::ShouldStoreEarlyReturnPhrase(
-                                           curWordItem.source, GlobalIme::composition.creating_word.active,
-                                           GlobalIme::composition.creating_word.pinyin, curWordItem.canonical_pinyin))
-            {
-                const FanyImeIpc::EarlyReturnPhrase phrase =
-                    FanyImeIpc::EarlyReturnPhraseToStore(GlobalIme::composition.creating_word.pinyin, prefix_chosen,
-                                                         curWordItem.canonical_pinyin, curChosen);
-                // 这里异步处理，不然有可能会阻塞住 TSF 端读取 pipe 导致超时
-                EnqueueStoreUserPhraseTask(phrase.pinyin, phrase.word, /*pinyin_is_canonical=*/true);
-                // 前缀接上这条候选上屏时，按上屏的整串写法改写法记录。
-                if (GlobalIme::composition.creating_word.active)
-                {
-                    const auto &creating_word = GlobalIme::composition.creating_word;
-                    const FanyImeIpc::ComposedWordSegments segments{
-                        FanyImeIpc::SameCharacterSetAfterSegment(creating_word.all_segments_same_character_set,
-                                                                 creating_word.first_segment_character_set,
-                                                                 curCharacterSet),
-                        prefix_chosen.first_spellings && curChosen.first_spellings};
-                    EnqueueRememberOrForgetComposedTraditionalVariant(variant_choice_scope, segments, phrase.pinyin,
-                                                                      phrase.word, committed_text);
-                }
-            }
-            // 同理，这条捷径也到不了下面的 AI 上下文累积。造词前缀在它自己被选中的那次
-            // ProcessSelectionKey 里已经追加过了，这里只补本次提交的这一段。
-            AppendAiContext(curWord);
-            UpdateCloudInput("");
+            Global::candidate_ui.selected_text = string_to_wstring(curOutputText);
             g_inputSession->reset_state();
             GlobalIme::composition.clear();
-            if (counts_toward_first_word)
-            {
-                MsimeStats::RecordCandidateSelection(first_word_hit);
-            }
             return;
-        }
-        std::string cloudCommittedPinyin;
-        bool cloudCommittedPinyinIsCanonical = false;
-        std::string aiCommittedPinyin;
-        bool aiCommittedPinyinIsCanonical = false;
-        if (curWordItem.source == CandidateSource::CloudSuggestion)
-        {
-            if (!curWordItem.canonical_pinyin.empty())
-            {
-                cloudCommittedPinyin = curWordItem.canonical_pinyin;
-                cloudCommittedPinyinIsCanonical = true;
-            }
-            else if (g_inputSession->is_all_complete_pure_pinyin())
-            {
-                // 与 AI 联想同一个坑：committed_pinyin 走的是 normalized_input，丢掉了音节
-                // 边界，create_word 会用贪心的 "correction" 切分重新断句，qi'e'huan 落成
-                // qie'huan，音节数与字数对不上、do_validate 静默失败而不入库。整串是完整
-                // 拼音时改用带撇号的 normalized_segmentation 作 canonical 键，按用户实际断句
-                // 落库。简拼等非完整拼音的云候选仍走原来的 committed_pinyin 路径（见下面的 else），
-                // 避免回归。
-                cloudCommittedPinyin = g_inputSession->get_pinyin_segmentation();
-                cloudCommittedPinyinIsCanonical = true;
-            }
-            else
-            {
-                cloudCommittedPinyin = g_inputSession->get_cloud_query_state().committed_pinyin;
-            }
-        }
-        if (curWordItem.source == CandidateSource::AiSuggestion)
-        {
-            if (g_inputSession->is_all_complete_pure_pinyin())
-            {
-                if (!curWordItem.canonical_pinyin.empty())
-                {
-                    aiCommittedPinyin = curWordItem.canonical_pinyin;
-                    aiCommittedPinyinIsCanonical = true;
-                }
-                else
-                {
-                    // AI 候选自己不带 canonical_pinyin。committed_pinyin 走的是
-                    // normalized_input，那串已经去掉了音节边界（见 quanpin_scheme 里
-                    // 只往 normalized_input 里塞非撇号字符），create_word 会用贪心的
-                    // "correction" 切分重新断句：qi'e'huan 落成 qie'huan，音节数与字数
-                    // 对不上，do_validate 直接判失败、静默不入库，于是用户再打同样的音
-                    // 时这条 AI 联想仍然要靠现场猜。这里改用带撇号的 normalized_segmentation
-                    // （即屏幕上的分段，is_all_complete_pure_pinyin 已保证它整串是完整音节）
-                    // 作 canonical 键，create_word_from_canonical_pinyin 按撇号 split、不再
-                    // 重新贪心断句，用户实际选的那条读音就能正确落库。
-                    aiCommittedPinyin = g_inputSession->get_pinyin_segmentation();
-                    aiCommittedPinyinIsCanonical = true;
-                }
-            }
-            isNeedUpdateWeight = false;
         }
         // 这次选择之前是否已经在造词。下面的造词收尾会清掉这个标志，之后就问不出来了。
         const bool was_creating_word = GlobalIme::composition.creating_word.active;
@@ -467,40 +367,6 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             }
         }
 
-        // Google 解码器那条整句（Fallback）不在上面提前返回的名单里，走的是这条普通路径，
-        // 但它和词格整句一样是猜出来的：词库里没有它那一行，下面 isNeedUpdateWeight 要改的
-        // 行根本不存在。所以它独立上屏时也要落库。接在造词前缀后面的那种由上面的造词收尾
-        // 负责（creating_word_progress.can_store），这里不重复存。
-        if (!isNeedCreateWord && !was_creating_word &&
-            FanyImeIpc::ShouldStoreStandaloneSentence(curWordItem.source, curWordItem.canonical_pinyin))
-        {
-            EnqueueStoreUserPhraseTask(curWordItem.canonical_pinyin, curWord, /*pinyin_is_canonical=*/true);
-        }
-
-        // 看看云联想出来的词是否需要被插入到数据库
-        if (curWordItem.source == CandidateSource::CloudSuggestion && !cloudCommittedPinyin.empty())
-        {
-            EnqueueStoreUserPhraseTask(cloudCommittedPinyin, curWord, cloudCommittedPinyinIsCanonical);
-            // 清理云联想变量状态
-            Global::cloud_candidate.added = false;
-            Global::cloud_candidate.word.clear();
-            Global::cloud_candidate.pinyin.clear();
-        }
-        // AI 候选可能是繁体原文；落库和 AI 上下文共用 SimplifiedAiCandidateText 的结果，
-        // 其余候选的 curWord 本来就是简体底词。
-        const std::string learnedWord =
-            curWordItem.source == CandidateSource::AiSuggestion
-                ? FanyImeIpc::SimplifiedAiCandidateText(curWord, GetConfiguredCharacterSet(),
-                                                        ChineseConverter::ToSimplified, ChineseConverter::ToTraditional)
-                : curWord;
-        if (curWordItem.source == CandidateSource::AiSuggestion && !aiCommittedPinyin.empty())
-        {
-            EnqueueStoreUserPhraseTask(aiCommittedPinyin, learnedWord, aiCommittedPinyinIsCanonical);
-            Global::ai_candidate = {};
-        }
-
-        AppendAiContext(learnedWord);
-
         if (!isNeedCreateWord)
         {
             g_inputSession->reset_state();
@@ -511,10 +377,6 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             GlobalIme::composition.selection_history.clear();
             // 这次键的结算真正上屏（普通段和造词完成段都汇到这里），
             // 按用户决策记首词命中的分子/分母；造词中间段走 else 分支，不计。
-            if (counts_toward_first_word)
-            {
-                MsimeStats::RecordCandidateSelection(first_word_hit);
-            }
         }
         else
         {

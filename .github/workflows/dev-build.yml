@@ -301,12 +301,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           STAGING_ROOT: .
         run: bash scripts/ci/download-dictionaries.sh
-      - name: Build the word-lattice language model
-        shell: pwsh
-        run: ./scripts/build-language-model.ps1
-      - name: Download the neural sentence models
-        shell: pwsh
-        run: ./scripts/fetch-neural-model.ps1
+
+
       - name: Collect the installer payload
         shell: pwsh
         working-directory: installer
@@ -316,7 +312,7 @@ jobs:
           pwsh -File ./Prepare-PackageFiles.ps1 -TargetVersion $env:TARGET_VERSION
           -RepoRoot (Resolve-Path '..').Path
           -TsfDirectory windows -ServerDirectory server -NoticesDirectory .
-          -HelpCodeDirectory engine/helpcode
+
       - name: Sign the payload binaries
         shell: pwsh
         working-directory: installer

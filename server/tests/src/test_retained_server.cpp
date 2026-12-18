@@ -1,7 +1,6 @@
 #include "engine/contracts/input_state_shortcuts.h"
 #include "ipc/candidate_text_policy.h"
 #include "ipc/input_key_policy.h"
-#include "statistics/stats_candidate_capture.h"
 #include "window/caret_state_indicator_policy.h"
 
 #include <cstdio>
@@ -62,18 +61,12 @@ int main()
     const auto defaults = FanyImeInputStateShortcuts::Defaults();
     Check(defaults[0] == "Ctrl+Shift+Space" && defaults[1] == "Ctrl+Period", "input-state defaults are retained");
 
-    WordItem database("pin", "拼", 100, CandidateSource::Database);
-    WordItem fallback("", "拼", 0, CandidateSource::Fallback);
-    WordItem raw("", "RAID", 0, CandidateSource::Generated);
-    raw.original_input = true;
-    Check(MsimeStats::CountsTowardFirstWordSelection(database), "dictionary rows count toward first-word statistics");
-    Check(!MsimeStats::CountsTowardFirstWordSelection(fallback), "synthetic fallback rows do not count");
-    Check(!MsimeStats::CountsTowardFirstWordSelection(raw), "raw-input rows do not count");
-
     const std::string config = ReadFile(MSIME_DEFAULT_CONFIG_PATH);
     Check(!config.empty(), "the shipped default config is readable");
     for (const char *forbidden : {"[utility]", "[helpcode]", "[translation]", "[language_bar]", "[soft_keyboard]",
-                                  "shuangpin", "wubi", "japanese", "quick_phrase", "clipboard_history"})
+                                  "shuangpin", "wubi", "japanese", "quick_phrase", "clipboard_history",
+                                  "[association]", "[ai_assistant]", "[statistics]", "[sync]", "[appearance]", "[skin]",
+                                  "cloud_candidates", "sentence_wordlattice"})
     {
         if (config.find(forbidden) != std::string::npos)
         {
@@ -81,9 +74,8 @@ int main()
             ++failures;
         }
     }
-    Check(config.find("theme_mode = \"system\"") != std::string::npos, "default theme mode is present");
     Check(config.find("[input]") != std::string::npos, "default input section is present");
-    Check(config.find("[association]") != std::string::npos, "default association section is present");
+    Check(config.find("[voice_input]") != std::string::npos, "default voice input section is present");
 
     if (failures != 0)
         return 1;

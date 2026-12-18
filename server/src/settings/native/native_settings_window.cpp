@@ -1,7 +1,6 @@
 #include "settings/native/native_settings_window.h"
 
 #include "settings/native/native_page_help_widgets.h"
-#include "settings/native/native_page_skin_common.h"
 #include "settings/native/native_settings_controls.h"
 #include "settings/native/native_settings_model.h"
 #include "settings/native/native_settings_pages.h"
@@ -2146,7 +2145,6 @@ class SettingsWindowImpl : public HostServices
         window_->SetBackgroundColor(CurrentPalette().chromeBg);
         window_->StartCaretTimer();
         window_->GetDeviceResources().SetAnimationsEnabled(SystemAnimationsEnabled());
-        skinpreview::SetImageLoadWindow(hwnd_);
 
         titleBar_ = std::make_shared<TitleBar>();
         sidebar_ = std::make_shared<Sidebar>();
@@ -2188,7 +2186,6 @@ class SettingsWindowImpl : public HostServices
 
     ~SettingsWindowImpl() override
     {
-        skinpreview::SetImageLoadWindow(nullptr);
         KillTimer(hwnd_, kToolTipTimer);
         KillTimer(hwnd_, kSearchTipTimer);
         KillTimer(hwnd_, kToastTimer);

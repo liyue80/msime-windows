@@ -52,8 +52,6 @@ class Session
     KeyResult finish(std::size_t first_index);
     void switch_scheme(SchemeType scheme);
     SessionSnapshot snapshot() const;
-    std::optional<OnlineQuery> online_query() const;
-    bool apply_online_candidate(const OnlineQuery &query, std::string candidate, CandidateSource source);
 
   private:
     class Impl;

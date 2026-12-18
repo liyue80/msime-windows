@@ -2,7 +2,7 @@
 
 [中文 README](README.md) · [Website](https://msime.app)
 
-The C++ conversion engine behind Metasequoia IME for Windows: Chinese full-pinyin input sessions, candidate lookup, shared contracts and the voice module.
+The C++ conversion engine behind Metasequoia IME for Windows: Chinese full-pinyin input sessions, candidate lookup, shared contracts and the shared voice module.
 
 This directory originated as a submodule of `metasequoiaime/MSIME-Engine` and is now a first-party component alongside `server/`, `ui/`, `windows/` and `installer/`. Provenance and trimming notes are in [UPSTREAM.md](UPSTREAM.md).
 
@@ -11,9 +11,8 @@ This directory originated as a submodule of `metasequoiaime/MSIME-Engine` and is
 | `core/`, `quanpin/`, `schemes/` | Input sessions, full-pinyin lookup and input schemes |
 | `contracts/` | Authoritative IPC wire format, dictionary format, punctuation policy and settings-window message schema |
 | `providers/`, `user_dictionary/` | Candidate providers and user dictionary |
-| `neural/`, `ngram/` | Neural sentence and collocation ranking |
-| `voice/` | Recording, audio encoding, recognition and text cleanup; builds independently |
-| `googlepinyinime-rev/`, `ngram/kenlm/`, `utfcpp/`, `voice/third_party/` | Vendored third-party code |
+| `voice/` | Recording, voice activity detection and WAV encoding; builds independently |
+| `utfcpp/`, `voice/third_party/` | Vendored third-party code |
 
 Integration goes through `<metasequoia/session.h>`. See [runtime architecture](docs/runtime-architecture.md).
 
@@ -28,7 +27,7 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure --timeout 20
 ```
 
-With `BUILD_TESTING` enabled, ctest runs the segmentation contract, candidate consistency, public session API, data path, neural model format and protocol contract checks. `tests/CMakeLists.txt` is a separate development entry point linking the same engine target.
+With `BUILD_TESTING` enabled, ctest runs the segmentation contract, candidate consistency, public session API, data path, legacy journal replay and protocol contract checks. `tests/CMakeLists.txt` is a separate development entry point linking the same engine target.
 
 Formatting is driven by `scripts/format.sh` at the repository root.
 
@@ -40,4 +39,4 @@ The dictionaries are not stored here: `msime.db` and `others.db` are downloaded 
 
 ## Licence
 
-GPL-3.0. Vendored `googlepinyinime-rev`, `ngram/kenlm` (LGPL-2.1-or-later), `utfcpp` and `voice/third_party/miniaudio` retain their upstream licences.
+GPL-3.0. Vendored `utfcpp` and `voice/third_party/` retain their upstream licences.

@@ -108,7 +108,6 @@ KeyResult InputSession::replace_editing_text(std::string text, std::size_t caret
     set_pinyin_sequence_with_cases(text);
     apply_pending_sequence();
     caret_ = caret;
-    online_requests_.invalidate();
     discard_abandoned_phrase_progress();
     refresh_prefix_candidates();
     return {true, std::nullopt, std::nullopt};

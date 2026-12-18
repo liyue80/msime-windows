@@ -62,7 +62,6 @@ void ImeSession::reset_cache()
     refresh_candidates();
 }
 
-void ImeSession::reset_sentence_cache() { provider_registry_.reset_sentence_cache(); }
 
 int ImeSession::create_word(std::string pinyin, std::string word)
 {
@@ -138,9 +137,6 @@ void ImeSession::apply_request_options(QueryRequest &request) const
     request.enable_quanpin_autocorrect_deletion = (quanpin_autocorrect_types_ & quanpin::kAutocorrectDeletion) != 0;
     request.enable_quanpin_autocorrect_insertion = (quanpin_autocorrect_types_ & quanpin::kAutocorrectInsertion) != 0;
     request.fuzzy_pinyin = fuzzy_pinyin_;
-    request.prefix_completion = prefix_completion_;
-    request.sentence_association = sentence_association_;
-    request.rescoring_context = rescoring_context_;
 }
 
 void ImeSession::refresh_candidates()

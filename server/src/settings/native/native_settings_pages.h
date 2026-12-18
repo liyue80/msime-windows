@@ -105,25 +105,16 @@ struct PageInfo
     PageFactory build;
 };
 
-// Sidebar order, as in partials/sidebar.html except that 输入 now comes before 外观. The
-// first entry is the page the window opens on.
+// Sidebar order. The first entry is the page the window opens on.
 const std::vector<PageInfo> &Pages();
 
-VisualPtr BuildAppearancePage(PageContext &context);
 VisualPtr BuildInputPage(PageContext &context);
 VisualPtr BuildShortcutPage(PageContext &context);
 VisualPtr BuildDictionaryPage(PageContext &context);
-VisualPtr BuildSkinPage(PageContext &context);
 VisualPtr BuildVoicePage(PageContext &context);
-// 「整句与云候选」页：整句模型与云候选分区（AddSentenceSection）在前，AI 联想在后。
-VisualPtr BuildAiPage(PageContext &context);
-// 整句模型（Trigram、神经网络、octagram……）与云候选分区，挂在 page 末尾。
-void AddSentenceSection(PageBuilder &page, PageContext &context);
 VisualPtr BuildFloatingToolbarPage(PageContext &context);
-VisualPtr BuildStatsPage(PageContext &context);
 VisualPtr BuildAdvancedPage(PageContext &context);
 VisualPtr BuildHelpPage(PageContext &context);
 VisualPtr BuildAboutPage(PageContext &context);
 VisualPtr BuildFeedbackPage(PageContext &context);
-VisualPtr BuildSyncPage(PageContext &context);
 } // namespace native_settings

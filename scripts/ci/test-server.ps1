@@ -15,7 +15,6 @@ $env:LOCALAPPDATA = Join-Path (Resolve-Path $StagingRoot).Path 'user-local'
 $data = Join-Path $env:LOCALAPPDATA 'metasequoiaime'
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 Copy-Item (Join-Path $verified '*') -Destination $data -Force
-Copy-Item (Join-Path $server 'assets/tables/*') -Destination $data -Force
 Copy-Item (Join-Path $server 'assets/config/config.toml') -Destination $data -Force
 $env:METASEQUOIA_IME_DATA_DIR = $data
 ctest --test-dir (Join-Path $server $BuildDir) -C Release --output-on-failure --timeout 120

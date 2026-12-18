@@ -1,11 +1,9 @@
 #include "settings/user_data_backup.h"
 
 #include "config/ime_config.h"
-#include "config/credential_protection.h"
 #include "config/ime_config_internal.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "settings/dictionary_manager.h"
-#include "settings/sync_merge.h"
 #include "settings/zip_archive.h"
 #include "utils/common_utils.h"
 
@@ -67,7 +65,7 @@ std::string LowerAscii(std::string value)
 }
 
 // Case folding for collision checks. Windows file systems compare names
-// case-insensitively beyond ASCII, so a ZIP with skins/Ä and skins/ä would
+// case-insensitively beyond ASCII, so a ZIP with models/Ä and models/ä would
 // extract onto the same path; fold through the OS mapping instead of ASCII only.
 std::string CaseFoldPath(const std::string &utf8)
 {
@@ -515,7 +513,7 @@ bool SnapshotSqlite(const std::filesystem::path &source, const std::filesystem::
     return true;
 }
 
-// stats.db 与 msime_user.db 都是 WAL，而 Server 是用 ExitProcess 退出的，-wal 会留在
+// msime_user.db 是 WAL，而 Server 是用 ExitProcess 退出的，-wal 会留在
 // 磁盘上。放着旧 WAL 去替换主库，SQLite 下次打开会把旧页回放到新库里。这里先把 WAL
 // checkpoint 进主库并清掉 sidecar，随后的副本才是完整的，预导入备份也才有意义。
 bool CheckpointLiveDatabase(const std::filesystem::path &path, const char *label, std::string &message)
@@ -790,8 +788,7 @@ bool ValidateArchive(const std::filesystem::path &archive, std::vector<ManifestI
 
 bool IsDataPath(const std::string &path)
 {
-    return path == "config.toml" || path == "stats.db" || path == "msime_user.db" || HasPrefix(path, "skins/") ||
-           HasPrefix(path, "models/");
+    return path == "config.toml" || HasPrefix(path, "models/") || HasPrefix(path, "dictionary/");
 }
 
 std::filesystem::path TargetPath(const Context &context, const std::string &path)
@@ -887,7 +884,7 @@ bool AddDirectoryToArchive(user_data_zip::Writer &writer, const std::filesystem:
             iterator.increment(error);
             continue;
         }
-        // The fixed layout only knows skins/<name>/... and models/<id>/...; a stray file
+        // The fixed layout only knows models/<id>/...; a stray file
         // directly under either directory is not part of a skin or a model. Adding it
         // would make the archive fail its own path whitelist at the final validation.
         if (iterator.depth() == 0)
@@ -896,7 +893,7 @@ bool AddDirectoryToArchive(user_data_zip::Writer &writer, const std::filesystem:
             continue;
         }
         // The export writes its temporary ZIP next to the user's chosen destination.
-        // A destination inside models/ or skins/ must not swallow its own partial
+        // A destination inside models/ must not swallow its own partial
         // file, and a destination from an earlier export must not be archived again.
         if (IsSkippedPath(entry.path(), skip))
         {
@@ -969,19 +966,8 @@ bool IsAllowedDataPath(const std::string &path)
 {
     if (!user_data_zip::IsSafeArchivePath(path))
         return false;
-    if (path == "config.toml" || path == "stats.db" || path == "msime_user.db")
+    if (path == "config.toml")
         return true;
-    if (HasPrefix(path, "skins/"))
-    {
-        const std::string rest = path.substr(6);
-        const std::size_t slash = rest.find('/');
-        if (slash == std::string::npos || slash == 0 || slash + 1 >= rest.size())
-            return false;
-        if (CaseFoldPath(rest.substr(0, slash)) == "default")
-            return false;
-        // skins/<name>/<file...>: the name must be a directory, not a file.
-        return true;
-    }
     if (HasPrefix(path, "models/"))
     {
         const std::string rest = path.substr(7);
@@ -1038,8 +1024,7 @@ bool Export(const std::filesystem::path &destination, bool include_models, const
 namespace
 {
 bool ExportImpl(const Context &context, const std::filesystem::path &destination, bool include_models,
-                const Hooks &hooks, const ConfigTransform &transform_config, bool include_user_database,
-                std::string &message)
+                const Hooks &hooks, std::string &message)
 {
     message.clear();
     if (destination.empty() || context.data_dir.empty())
@@ -1047,13 +1032,9 @@ bool ExportImpl(const Context &context, const std::filesystem::path &destination
         message = "备份路径无效。";
         return false;
     }
-    // Never let a backup replace the live configuration or statistics database; the
-    // save dialog starts elsewhere, but the user can navigate anywhere.
-    if (SameNormalizedPath(destination, context.data_dir / L"stats.db") ||
-        SameNormalizedPath(destination, context.data_dir / L"msime_user.db") ||
-        SameNormalizedPath(destination, context.config_dir / L"config.toml"))
+    if (SameNormalizedPath(destination, context.config_dir / L"config.toml"))
     {
-        message = "不能把备份写到正在使用的配置文件、统计数据库或用户词库上。";
+        message = "不能把备份写到正在使用的配置文件上。";
         return false;
     }
     if (!EnsureDirectory(destination.parent_path(), message))
@@ -1077,53 +1058,11 @@ bool ExportImpl(const Context &context, const std::filesystem::path &destination
     const std::filesystem::path config = context.config_dir / L"config.toml";
     if (std::filesystem::is_regular_file(config, error) && !error)
     {
-        if (transform_config)
-        {
-            // 同步上传时用清洗后的版本：内容先进内存，再作为字节写入归档。
-            std::string text;
-            if (!ReadSmallFile(config, 16 * 1024 * 1024, text, message))
-                return false;
-            const std::string transformed = transform_config(text);
-            if (!writer.AddBytes("config.toml", transformed, message, &added))
-                return false;
-        }
-        else if (!writer.AddFile("config.toml", config, message, &added))
-        {
-            return false;
-        }
-        items.push_back({added.path, added.size, added.crc});
-    }
-    error.clear();
-
-    const std::filesystem::path stats = context.data_dir / L"stats.db";
-    if (std::filesystem::is_regular_file(stats, error) && !error)
-    {
-        const std::filesystem::path snapshot = staging.path / L"stats.db";
-        if (!SnapshotSqlite(stats, snapshot, "统计数据库", message))
-            return false;
-        if (!writer.AddFile("stats.db", snapshot, message, &added))
+        if (!writer.AddFile("config.toml", config, message, &added))
             return false;
         items.push_back({added.path, added.size, added.crc});
     }
     error.clear();
-
-    // 同步恢复要靠日志里的删除墓碑与 weight_edited，所以同步导出要把整份用户词库一起打包。
-    // 普通备份不带它：那份文件由安装器当作不可替代的用户数据保护，塞进可覆盖的归档里
-    // 反而增加误覆盖面。
-    if (include_user_database)
-    {
-        const std::filesystem::path user_database = context.data_dir / L"msime_user.db";
-        if (std::filesystem::is_regular_file(user_database, error) && !error)
-        {
-            const std::filesystem::path snapshot = staging.path / L"msime_user.db";
-            if (!SnapshotSqlite(user_database, snapshot, "用户词库", message))
-                return false;
-            if (!writer.AddFile("msime_user.db", snapshot, message, &added))
-                return false;
-            items.push_back({added.path, added.size, added.crc});
-        }
-        error.clear();
-    }
 
     if (hooks.export_dictionary)
     {
@@ -1151,9 +1090,6 @@ bool ExportImpl(const Context &context, const std::filesystem::path &destination
     }
 
     const std::vector<std::filesystem::path> exported_paths{temporary, destination};
-    if (!AddDirectoryToArchive(writer, context.data_dir / L"skins", "skins/", true, false, items, message,
-                               exported_paths))
-        return false;
     if (include_models && !AddDirectoryToArchive(writer, context.data_dir / L"models", "models/", false, true, items,
                                                  message, exported_paths))
         return false;
@@ -1192,161 +1128,12 @@ bool ExportImpl(const Context &context, const std::filesystem::path &destination
 bool Export(const Context &context, const std::filesystem::path &destination, bool include_models, const Hooks &hooks,
             std::string &message)
 {
-    return ExportImpl(context, destination, include_models, hooks, {}, false, message);
+    return ExportImpl(context, destination, include_models, hooks, message);
 }
 
-bool ExportSanitized(const Context &context, const std::filesystem::path &destination, bool include_models,
-                     const Hooks &hooks, const ConfigTransform &transform_config, std::string &message)
-{
-    // 同步导出：配置清洗 + 带上用户词库，让恢复端能按日志合并。
-    return ExportImpl(context, destination, include_models, hooks, transform_config, true, message);
-}
 
-bool Import(const std::filesystem::path &source, const Hooks &hooks, std::string &message)
-{
-    return Import(DefaultContext(), source, hooks, message);
-}
-
-namespace
-{
-// 从归档里取 config.toml，和本地那份按键合并。凭据键保留本地值：
-// 同步归档在上传前被剥离过凭据，整包覆盖会清空本机的 token 与密码。
-std::string MergeArchivedConfigImpl(const Context &context, const std::string &local_text,
-                                    const std::string &archived_text)
-{
-    // 合并靠 template 判断「远端这一项是不是还是出厂默认」。设置进程的配置目录里就有
-    // 出厂模板，读不到就传空串：MergeConfig 会退化成「远端与本地不同就采纳远端」，
-    // 凭据键仍然被跳过，比整包覆盖安全。
-    std::string template_text;
-    const std::filesystem::path template_path = context.config_dir / L"config.default.toml";
-    std::error_code error;
-    if (std::filesystem::is_regular_file(template_path, error))
-    {
-        std::string ignored;
-        if (!ReadSmallFile(template_path, 16 * 1024 * 1024, template_text, ignored))
-            template_text.clear();
-    }
-    if (!ime_config_detail::TomlTextIsParseable(template_text))
-        template_text.clear();
-    return user_data_sync::MergeConfig(local_text, archived_text, template_text);
-}
-
-// 归档里的凭据字面量在本机能不能用：空串、出厂占位符、以及解不开的 DPAPI 密文都算不能用。
-// 换机恢复时归档带的是另一台机器的密文，本机 Unprotect 会失败；从没填过 token 的机器
-// 导出的则是 <YOUR_...> / FAKESECRET_ 这类占位符，照抄过来等于把本机的真 token 换掉。
-bool ArchivedCredentialIsUsable(const std::string &literal)
-{
-    if (literal.size() < 2 || literal.front() != '"' || literal.back() != '"')
-        return false;
-    const std::string value = literal.substr(1, literal.size() - 2);
-    if (value.empty())
-        return false;
-    // 与 VoiceInput::IsPlaceholderToken 同一套判据。这里不直接调它：那个函数在
-    // voice-input 目标里，本文件不该为了一个字符串判断多拉一个依赖。
-    if (value.front() == '<' && value.back() == '>')
-        return false;
-    if (value.rfind("FAKESECRET_", 0) == 0)
-        return false;
-    if (CredentialProtection::IsProtected(value))
-        return CredentialProtection::Unprotect(value).has_value();
-    return true;
-}
-
-// 普通备份导入用：把归档里为空或解不开的凭据键替换成本机的值，其余键保持归档原样。
-// 这样"整体恢复"的语义不变，同时不会因为归档被清洗过、或来自另一台机器而清空 token。
-std::string PreserveLocalCredentials(const std::string &local_text, const std::string &archived_text)
-{
-    if (local_text.empty() || !ime_config_detail::TomlTextIsParseable(local_text) ||
-        !ime_config_detail::TomlTextIsParseable(archived_text))
-        return archived_text;
-
-    const std::map<std::string, std::string> local_values = ime_config_detail::ParseTomlAssignments(local_text);
-    const std::map<std::string, std::string> archived_values = ime_config_detail::ParseTomlAssignments(archived_text);
-    std::string patched = archived_text;
-    for (const auto &[id, local_value] : local_values)
-    {
-        const std::size_t separator = id.find('\x01');
-        if (separator == std::string::npos)
-            continue;
-        const std::string key = id.substr(separator + 1);
-        if (!ime_config_detail::IsCredentialKey(key))
-            continue;
-        const auto archived = archived_values.find(id);
-        if (archived == archived_values.end())
-            continue;
-        // 归档里的值能解开、且不是空串，就尊重归档（用户可能就是要恢复旧 token）。
-        if (ArchivedCredentialIsUsable(archived->second))
-            continue;
-        if (local_value.empty() || local_value == "\"\"")
-            continue;
-        (void)ime_config_detail::ReplaceTomlValuePreservingFormatting(patched, id.substr(0, separator), key,
-                                                                      local_value);
-    }
-    return patched;
-}
-
-// 把用户词库日志回放到 msime.db。合并只改日志，不回放的话删除墓碑与远端权重
-// 在下次安装前都不影响候选。
-//
-// 主库必须已经在磁盘上；缺库时把回放留到下次安装，不算失败。
-bool ReplayUserDictionary(const Context &context, MergeImportReport *report, std::string &message)
-{
-    const std::filesystem::path main_database = context.data_dir / L"msime.db";
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(main_database, error))
-    {
-        if (report)
-            report->replay_skipped = true;
-        message.clear();
-        return true;
-    }
-    const std::string user_db = PathToUtf8(context.data_dir / L"msime_user.db");
-    const user_dictionary::ReplayResult result =
-        user_dictionary::replay(user_db, PathToUtf8(main_database));
-    if (result.failed || !result.error.empty())
-    {
-        message = "词库日志已合并，但回放失败：" + result.error;
-        return false;
-    }
-    message.clear();
-    return true;
-}
-
-// Import 的实现体。merge 为真时走同步恢复的合并语义：配置按键合并、凭据保留本地值。
-// 普通备份文件导入用 merge = false，配置与统计整包覆盖。
-// 用户词库不受 merge 影响：只要归档带 msime_user.db，两种模式都按日志合并。
-bool ImportImpl(const Context &context, const std::filesystem::path &source, const Hooks &hooks, bool merge,
-                MergeImportReport *report, std::string &message);
-} // namespace
-
-std::string MergeArchivedConfig(const std::string &local_text, const std::string &archived_text,
-                                const std::string &template_text)
-{
-    return user_data_sync::MergeConfig(local_text, archived_text, template_text);
-}
-
-bool ImportMerging(const std::filesystem::path &source, const Hooks &hooks, MergeImportReport &report,
-                   std::string &message)
-{
-    return ImportMerging(DefaultContext(), source, hooks, report, message);
-}
-
-bool ImportMerging(const Context &context, const std::filesystem::path &source, const Hooks &hooks,
-                   MergeImportReport &report, std::string &message)
-{
-    report = {};
-    return ImportImpl(context, source, hooks, true, &report, message);
-}
-
-bool Import(const Context &context, const std::filesystem::path &source, const Hooks &hooks, std::string &message)
-{
-    return ImportImpl(context, source, hooks, false, nullptr, message);
-}
-
-namespace
-{
-bool ImportImpl(const Context &context, const std::filesystem::path &source, const Hooks &hooks, bool merge,
-                MergeImportReport *report, std::string &message)
+bool ImportImpl(const Context &context, const std::filesystem::path &source, const Hooks &hooks,
+                std::string &message)
 {
     message.clear();
     std::vector<ManifestItem> items;
@@ -1396,116 +1183,9 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
             message = "config.toml 不是有效的 TOML 配置，导入已取消。";
             return false;
         }
-        if (merge)
-        {
-            // 同步恢复：和本地配置按键合并，凭据键保留本地值。归档里的 config.toml
-            // 在上传前被剥离过凭据，整包覆盖会清空本机的 token 与同步密码。
-            std::string local_text;
-            const std::filesystem::path live_config = context.config_dir / L"config.toml";
-            std::error_code local_error;
-            if (std::filesystem::is_regular_file(live_config, local_error) && !local_error)
-            {
-                std::string ignored;
-                if (!ReadSmallFile(live_config, 16 * 1024 * 1024, local_text, ignored))
-                    local_text.clear();
-            }
-            const std::string merged = MergeArchivedConfigImpl(context, local_text, text);
-            // 合并结果可用就用它。不可用时分两种：
-            // - 本地配置是好的：合并本身出了问题（比如插入键时撞上格式特殊的节头）。保留本地
-            //   原样，不能退回归档原文——那份的凭据在上传前已被清空，退回去本机 token 全没了。
-            // - 本地配置缺失或损坏：新机器（或配置刚被删）只能用归档那份，否则永远无法从
-            //   云端恢复；仍尽量用本地残存的凭据补上空值。
-            const bool local_usable = !local_text.empty() && ime_config_detail::TomlTextIsParseable(local_text);
-            std::string result;
-            if (!merged.empty() && ime_config_detail::TomlTextIsParseable(merged))
-                result = merged;
-            else if (local_usable)
-                result = local_text;
-            else
-            {
-                const std::string patched = PreserveLocalCredentials(local_text, text);
-                result = patched.empty() ? text : patched;
-            }
-            {
-                std::ofstream out(staged_config, std::ios::binary | std::ios::trunc);
-                if (!out)
-                {
-                    message = "无法写入合并后的配置。";
-                    return false;
-                }
-                out << result;
-            }
-            if (report)
-                report->config_merged = true;
-        }
-        else
-        {
-            // 普通备份导入是"整体恢复"，但凭据不能一起恢复：用户如果把同步归档从浏览器
-            // 下载回来手动导入，那份 config.toml 是剥离过凭据的，覆盖会把 token 清空。
-            // 只用本机的非空凭据补上归档里的空值，其余键照旧整体覆盖。
-            std::string local_text;
-            const std::filesystem::path live_config = context.config_dir / L"config.toml";
-            std::error_code local_error;
-            if (std::filesystem::is_regular_file(live_config, local_error) && !local_error)
-            {
-                std::string ignored;
-                if (!ReadSmallFile(live_config, 16 * 1024 * 1024, local_text, ignored))
-                    local_text.clear();
-            }
-            const std::string patched = PreserveLocalCredentials(local_text, text);
-            if (!patched.empty() && patched != text)
-            {
-                // 写不进去就中止：继续往下会把剥过凭据的原文落位，本机 token 被清空。
-                std::ofstream out(staged_config, std::ios::binary | std::ios::trunc);
-                if (out)
-                    out << patched;
-                if (!out)
-                {
-                    message = "无法写入保留本机凭据后的配置，导入已取消。";
-                    return false;
-                }
-            }
-        }
+        // 普通备份按整包覆盖；config.toml 已在上面确认是合法 TOML。
     }
-    error.clear();
 
-    const std::filesystem::path staged_stats = staging.path / L"stats.db";
-    if (std::filesystem::is_regular_file(staged_stats, error) && !error)
-    {
-        std::ifstream header(staged_stats, std::ios::binary);
-        std::array<char, 16> magic{};
-        header.read(magic.data(), static_cast<std::streamsize>(magic.size()));
-        if (header.gcount() != static_cast<std::streamsize>(magic.size()) ||
-            std::memcmp(magic.data(), "SQLite format 3\0", magic.size()) != 0)
-        {
-            message = "stats.db 不是有效的 SQLite 文件，导入已取消。";
-            return false;
-        }
-    }
-    error.clear();
-
-    // 用户词库的合并放到停 Server 之后（见下）。这里只确认归档里那一份是有效的 SQLite，
-    // 免得等到停了 Server 才发现备份坏了。
-    const std::filesystem::path staged_user_db = staging.path / L"msime_user.db";
-    const bool has_user_database = std::filesystem::is_regular_file(staged_user_db, error) && !error;
-    // 归档里带 msime_user.db 时，无论普通导入还是同步恢复，这一份都只能合并、不能覆盖。
-    // 它是操作日志：整份覆盖会把本机独有的词条从日志里抹掉。那些词条此时还在 msime.db，
-    // 但下次安装重建词库并回放时就静默消失了，而 .backup-before-import 只留到下一次导入。
-    // 用户把同步包从浏览器下载回来手动导入，走的正是普通导入这条路径。
-    const bool merge_user_dictionary = has_user_database;
-    if (has_user_database)
-    {
-        std::ifstream header(staged_user_db, std::ios::binary);
-        std::array<char, 16> magic{};
-        header.read(magic.data(), static_cast<std::streamsize>(magic.size()));
-        if (header.gcount() != static_cast<std::streamsize>(magic.size()) ||
-            std::memcmp(magic.data(), "SQLite format 3\0", magic.size()) != 0)
-        {
-            message = "备份里的 msime_user.db 不是有效的 SQLite 文件，恢复已取消。";
-            return false;
-        }
-    }
-    error.clear();
 
     bool stop_attempted = false;
     if (hooks.stop_server)
@@ -1520,35 +1200,6 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
                 (void)hooks.start_server(ignored);
             }
             message = stop_message.empty() ? "停止输入法失败，导入未开始。" : stop_message;
-            return false;
-        }
-    }
-
-    // Only touch the live databases when the archive replaces them. The checkpoint must run
-    // after the Server stopped and before the pre-import copy: stats.db and msime_user.db are
-    // both WAL, and the Server exits with ExitProcess, so their -wal survives the stop. Replacing
-    // the database while that WAL is still on disk would let SQLite replay the old pages into it.
-    if (FindItem(items, "stats.db") != nullptr)
-    {
-        if (!CheckpointLiveDatabase(context.data_dir / L"stats.db", "统计数据库", message))
-        {
-            if (stop_attempted && hooks.start_server)
-            {
-                std::string ignored;
-                (void)hooks.start_server(ignored);
-            }
-            return false;
-        }
-    }
-    if (FindItem(items, "msime_user.db") != nullptr)
-    {
-        if (!CheckpointLiveDatabase(context.data_dir / L"msime_user.db", "用户词库", message))
-        {
-            if (stop_attempted && hooks.start_server)
-            {
-                std::string ignored;
-                (void)hooks.start_server(ignored);
-            }
             return false;
         }
     }
@@ -1601,45 +1252,11 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
         error.clear();
     }
 
-    // 恢复流程会 replay 改写 msime.db；普通导入在归档带用户词库时也 replay。
-    // 这个主库不在归档里、也不会被落位，但同样需要能回滚，所以单独补一份进预导入副本。
-    // 用 SnapshotSqlite 而不是 CopyFileAtomic：它们是 WAL，Server 又是 ExitProcess 退出，
-    // 直接拷主文件会漏掉 -wal 里已提交的页面。
-    //
-    // 拿不到这份副本就中止恢复：replay 会直接写这个主库，没有副本的写入是不可回滚的。
-    // 宁可这次恢复不做，也不留下一个「失败之后只能靠重装」的状态。
-    const bool will_replay = has_user_database;
-    if (failures.empty() && will_replay)
-    {
-        for (const wchar_t *name : {L"msime.db"})
-        {
-            const std::filesystem::path live_path = context.data_dir / name;
-            std::error_code copy_error;
-            if (!std::filesystem::is_regular_file(live_path, copy_error))
-                continue;
-            const char *label = "拼音词库";
-            if (!SnapshotSqlite(live_path, backup_root / name, label, message))
-            {
-                failures.push_back(message);
-                break;
-            }
-        }
-    }
-
     if (failures.empty())
     {
         for (const ManifestItem &item : items)
         {
             if (!IsDataPath(item.path))
-                continue;
-            // 归档带用户词库日志时不能由它覆盖本地那份：一旦覆盖，后面的
-            // MergeUserDictionary 就是在拿远端快照跟自己合并，本机独有的词条、
-            // weight_edited 与删除墓碑会被静默丢掉。普通导入与同步恢复都一样。
-            if (merge_user_dictionary && item.path == "msime_user.db")
-                continue;
-            // 同步恢复不动 stats.db：统计还没有按设备分账，整份替换就是用别的设备的统计
-            // 抹掉本机的。分账落地之前，统计只随普通导入（用户自己选的完整备份）恢复。
-            if (merge && item.path == "stats.db")
                 continue;
             const std::filesystem::path staged = staging.path / Utf8Path(item.path);
             const std::filesystem::path target = TargetPath(context, item.path);
@@ -1649,89 +1266,29 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
         }
     }
 
-    // 归档带用户词库时按日志合并进本地那份，而不是覆盖。普通导入也走这里：
-    // 同步包被手动导入时，用户同样不该丢掉本机独有的词条。
-    //
-    // 顺序很关键。合并必须发生在「停 Server 之后、备份之后」：
-    // - 之前合并要打开正在被 Server 写入的库，引擎自己的 busy_timeout 只有 200ms，
-    //   合并期间的调频写入会被直接丢弃；
-    // - 备份之后合并，被改动的词库已经进了 .backup-before-import，失败时可以拿
-    //   那份副本手动恢复。
-    // 合并结果还要回放到 msime.db 才会影响候选，所以这里接着调 replay。
-    bool replay_skipped = false;
-    if (failures.empty() && merge_user_dictionary)
-    {
-        const std::filesystem::path live_user_db = context.data_dir / L"msime_user.db";
-        std::error_code user_error;
-        user_data_sync::DictionaryMergeReport merge_report;
-        bool merged_ok = true;
-        if (!std::filesystem::is_regular_file(live_user_db, user_error))
-        {
-            // 本地还没有用户词库：直接落位即可，没有需要合并的。
-            merged_ok = CopyFileAtomic(staged_user_db, live_user_db, message);
-        }
-        else
-        {
-            merged_ok = user_data_sync::MergeUserDictionary(live_user_db, staged_user_db, merge_report, message);
-            if (report && merged_ok)
-            {
-                report->dictionary_taken_from_remote = merge_report.taken_from_remote;
-                report->dictionary_kept_local = merge_report.kept_local;
-                report->dictionary_added = merge_report.added;
-                report->dictionary_conflicts = merge_report.conflicts;
-                report->latin_words = merge_report.latin_words;
-            }
-        }
-        if (!merged_ok)
-        {
-            failures.push_back(message);
-        }
-        else
-        {
-            if (report)
-                report->dictionary_merged = true;
-            // 日志合并完还要回放，否则删除墓碑与远端权重在下次安装前都不生效。
-            // 普通导入没有 report 参数，用一个本地对象接 replay_skipped，好在
-            // 成功文案里把「要等下次安装」说清楚。
-            MergeImportReport local_report;
-            MergeImportReport *replay_report = report ? report : &local_report;
-            std::string replay_message;
-            if (!ReplayUserDictionary(context, replay_report, replay_message))
-                failures.push_back(replay_message);
-            else
-                replay_skipped = replay_report->replay_skipped;
-        }
-    }
-
     if (failures.empty())
     {
-        // 归档带日志时跳过 dictionary/*.txt：那批文本带着远端设备的权重，导入会用
-        // record_user_insert 把刚按 updated_at 判过的新旧关系冲掉。日志已经能完整表达。
-        // 只有当归档确实带着日志时才跳过；没带日志的归档仍然要靠这批文本恢复词条。
-        if (!merge_user_dictionary)
+        for (const char *dictionary : kDictionaries)
         {
-            for (const char *dictionary : kDictionaries)
+            const std::string archive_path = std::string("dictionary/") + dictionary + ".txt";
+            if (!FindItem(items, archive_path))
+                continue;
+            const user_data_zip::Entry *entry = reader.Find(archive_path);
+            std::string content;
+            std::string dictionary_message;
+            if (!entry || !ReadArchiveFile(*entry, staging.path, content, dictionary_message))
             {
-                const std::string archive_path = std::string("dictionary/") + dictionary + ".txt";
-                if (!FindItem(items, archive_path))
-                    continue;
-                const user_data_zip::Entry *entry = reader.Find(archive_path);
-                std::string content;
-                std::string dictionary_message;
-                if (!entry || !ReadArchiveFile(*entry, staging.path, content, dictionary_message))
-                {
-                    failures.push_back(dictionary_message);
-                    continue;
-                }
-                if (!hooks.import_dictionary)
-                {
-                    failures.push_back(std::string("缺少词库导入接口：") + dictionary);
-                    continue;
-                }
-                if (!hooks.import_dictionary(dictionary, content, dictionary_message))
-                    failures.push_back(dictionary_message.empty() ? std::string("词库导入失败：") + dictionary
-                                                                  : dictionary_message);
+                failures.push_back(dictionary_message);
+                continue;
             }
+            if (!hooks.import_dictionary)
+            {
+                failures.push_back(std::string("缺少词库导入接口：") + dictionary);
+                continue;
+            }
+            if (!hooks.import_dictionary(dictionary, content, dictionary_message))
+                failures.push_back(dictionary_message.empty() ? std::string("词库导入失败：") + dictionary
+                                                              : dictionary_message);
         }
     }
 
@@ -1755,8 +1312,6 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
     if (start_ok && failures.empty())
     {
         message = "用户数据已导入。";
-        if (replay_skipped)
-            message += "部分词条改动要等下次安装时才生效。";
         return true;
     }
 
@@ -1772,6 +1327,15 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
     message += "。导入前副本保留在 " + PathToUtf8(backup_root) + "。";
     return false;
 }
-} // namespace
+
+bool Import(const Context &context, const std::filesystem::path &source, const Hooks &hooks, std::string &message)
+{
+    return ImportImpl(context, source, hooks, message);
+}
+
+bool Import(const std::filesystem::path &source, const Hooks &hooks, std::string &message)
+{
+    return Import(DefaultContext(), source, hooks, message);
+}
 
 } // namespace SettingsUserDataBackup

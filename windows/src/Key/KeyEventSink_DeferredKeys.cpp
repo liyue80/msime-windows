@@ -11,8 +11,6 @@
 #include "KeyRepeatGuard.h"
 #include "CapsLockInputPolicy.h"
 #include "Composition/CandidateDigitPolicy.h"
-#include "stats_collector.h"
-#include "stats_passthrough.h"
 #include "CaretAnchorPolicy.h"
 #include "Compartment.h"
 #include "MetasequoiaIMEBaseStructure.h"

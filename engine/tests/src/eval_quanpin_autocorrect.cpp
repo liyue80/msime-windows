@@ -763,23 +763,10 @@ void dump_outcome(const CaseOutcome &outcome)
               << outcome.top_candidates << "]\n";
 }
 
-// Google 解码器以可写方式持有用户词典；把资源目录里的 user_dict.dat 暂存到
-// 临时目录再交给 RuntimePaths，评测不能回写仓内 server/assets/tables。
-std::filesystem::path stage_user_dictionary(const std::filesystem::path &resource)
+std::filesystem::path stage_user_dictionary(const std::filesystem::path &)
 {
     const auto staged = std::filesystem::temp_directory_path() / "msime-eval-user-dict";
     std::filesystem::create_directories(staged);
-    const auto source = resource / metasequoia::assets::pinyin_user_dictionary;
-    const auto target = staged / metasequoia::assets::pinyin_user_dictionary;
-    std::error_code error;
-    if (std::filesystem::exists(source))
-    {
-        std::filesystem::copy_file(source, target, std::filesystem::copy_options::overwrite_existing, error);
-    }
-    else
-    {
-        std::ofstream(target, std::ios::binary) << "";
-    }
     return staged;
 }
 
@@ -1131,12 +1118,6 @@ int main(int argc, char *argv[])
     const auto staged_user = stage_user_dictionary(options.resource);
     const metasequoia::RuntimePaths paths{options.resource, staged_user, staged_user, options.resource};
     QuanpinDictionary dictionary(options.db_path, paths);
-    if (options.word_lattice)
-    {
-        SentenceAssociationOptions association;
-        association.word_lattice = true;
-        dictionary.set_sentence_association(association);
-    }
 
     std::vector<RateReport> reports;
     AmbiguousReport ambiguous_report;

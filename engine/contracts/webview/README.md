@@ -16,9 +16,7 @@ values, or the host's HTTPS URL policy.
 The name is historical: the contract was written for the WebView2 pages, which have
 been removed. Its live consumer is the Direct2D settings window
 (`server/src/settings/native/`), which posts client messages to and receives server
-messages from `server/src/settings/settings_app.cpp` in exactly this format. The
-`candidate`, `toolbar` and `menu` surfaces and the window-chrome messages (`dragStart`,
-`resizeHitTest`, `windowControl`, `maximizeButtonRect`, `windowState`, `maxButtonEvent`)
-no longer have a sender or receiver in the product; they stay in the schema so old
-fixtures keep validating. The generated JavaScript and TypeScript bindings likewise have
-no in-repo consumer any more.
+messages from `server/src/settings/settings_app.cpp` in exactly this format. Messages
+for removed cloud, AI, model, statistics, synchronization, skin and appearance features
+have been removed from the contract. The generated JavaScript and TypeScript bindings
+remain for contract tooling and tests.

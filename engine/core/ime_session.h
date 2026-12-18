@@ -3,7 +3,6 @@
 #include "composition_state.h"
 #include "input_session_types.h"
 #include "scheme_type.h"
-#include "sentence_association_options.h"
 #include "../providers/provider_registry.h"
 #include "../schemes/input_scheme.h"
 #include <memory>
@@ -18,15 +17,11 @@ class ImeSession
     void switch_scheme(SchemeType scheme_type);
     void set_quanpin_autocorrect_types(unsigned autocorrect_types);
     void set_fuzzy_pinyin_options(metasequoia::FuzzyPinyinOptions options) { fuzzy_pinyin_ = options; }
-    void set_prefix_completion_options(metasequoia::PrefixCompletionOptions options) { prefix_completion_ = options; }
-    void set_sentence_association(const SentenceAssociationOptions &options) { sentence_association_ = options; }
-    void set_rescoring_context(std::string context) { rescoring_context_ = std::move(context); }
     void replace_quanpin_raw_input(const std::string &raw_input, const std::string &raw_input_with_cases);
     void replace_active_raw_input(const std::string &raw_input, const std::string &raw_input_with_cases);
     std::vector<WordItem> query_raw_candidates(const std::string &raw_input, const std::string &raw_input_with_cases);
     void reset();
     void reset_cache();
-    void reset_sentence_cache();
     int create_word(std::string pinyin, std::string word);
     int update_weight_by_pinyin_and_word(SchemeType scheme, std::string pinyin, std::string word);
     int delete_by_pinyin_and_word(SchemeType scheme, std::string pinyin, std::string word);
@@ -57,7 +52,4 @@ class ImeSession
     CompositionState state_;
     unsigned quanpin_autocorrect_types_ = 0;
     metasequoia::FuzzyPinyinOptions fuzzy_pinyin_;
-    metasequoia::PrefixCompletionOptions prefix_completion_;
-    SentenceAssociationOptions sentence_association_;
-    std::string rescoring_context_;
 };

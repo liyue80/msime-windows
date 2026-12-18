@@ -236,7 +236,7 @@ void CandidatePresenter::ApplySkin()
     {
         return;
     }
-    const std::string skinId = GetConfiguredCandidateSkin();
+    const std::string skinId = "fluent";
     // Resolve the effective light/dark mode before the cache check: with
     // theme_cand = "follow" the raw setting is unchanged when theme_mode or
     // the Windows theme flips, but the resolved colors are what we render
@@ -250,8 +250,7 @@ void CandidatePresenter::ApplySkin()
     fingerprint << '|' << GetConfiguredCandidateWindowFitContent();
     // 卷轴展开网格的列数上限跟每页候选数走。
     fingerprint << '|' << GetConfiguredCandidatePageSize();
-    // 同一个外部皮肤的 skin.toml 或图片改了，只有强制重载能看出来；带上重载代数让 D2D 也重读 manifest。
-    fingerprint << '|' << GetCandidateSkinReloadRevision();
+        fingerprint << '|' << GetCandidateSkinReloadRevision();
     // 亚克力皮肤在透明效果开关切换后要换底色和合成方式。
     fingerprint << '|' << (SystemTransparencyEnabled() ? 'T' : 't') << (backdropUnavailable_ ? 'U' : 'u');
     for (const auto &font : GetConfiguredCandidateFallbackFonts())
@@ -275,10 +274,7 @@ void CandidatePresenter::ApplySkin()
     settings.horizontal = GetConfiguredCandidateWindowLayout() == "horizontal";
     settings.fontSize = static_cast<float>((std::max)(12, GetConfiguredCandidateFontSize()));
     settings.preeditFontSize = static_cast<float>((std::max)(12, GetConfiguredCandidateWindowPreeditFontSize()));
-    settings.fontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(GetConfiguredCandidateFont()));
-    settings.resolveFontFamily = [](const std::string &family) {
-        return string_to_wstring(ResolveSystemFontFamilyForCss(family));
-    };
+    settings.fontFamily = string_to_wstring(GetConfiguredCandidateFont());
     for (const auto &font : GetConfiguredCandidateFallbackFontFamilies())
         settings.fallbackFontFamilies.push_back(string_to_wstring(font));
     settings.textColor = GetConfiguredCandidateTextColor();

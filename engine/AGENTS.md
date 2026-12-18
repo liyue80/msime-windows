@@ -2,9 +2,9 @@
 
 本目录是本仓库的输入引擎组件，不再是子模块。来源提交和专门化时裁掉的内容见 [UPSTREAM.md](UPSTREAM.md)；仓库级约定以根 `AGENTS.md` 为准，本文件补充引擎自身的实现、数据和验证规则。
 
-**这里是一等代码，不是 vendored 第三方。** 需要为 Windows 改引擎就直接改，和改 `server/` 一样评审和测试，不要为了"保持和上游一致"而绕路。唯一例外是 `ngram/kenlm/`、`ngram/octagram/darts.h`、`utfcpp/` 和 `voice/third_party/`：那几个确实是上游副本，保留其格式与许可，别去重排版；其中 `darts.h` 是按精确路径单独排除的，同目录的 `octagram_gram.{h,cpp}` 是我们的代码，仍受 `format.sh` 管。`googlepinyinime-rev/` 已与上游解绑，需要时直接改，但沿用它原有的排版、不进 `format.sh`，许可不变，本地改动登记在 [UPSTREAM.md](UPSTREAM.md)。
+**这里是一等代码，不是 vendored 第三方。** 需要为 Windows 改引擎就直接改，和改 `server/` 一样评审和测试，不要为了"保持和上游一致"而绕路。唯一例外是 `utfcpp/` 和 `voice/third_party/`：那几个确实是上游副本，保留其格式与许可，别去重排版。
 
-`voice/` 是可选语音模块，规则见 `voice/AGENTS.md`；导入的 Windows 独立程序位于 `voice/platforms/windows/`，默认不构建，也不进入公共库目标。词库不在本目录内，由 `product-lock.json` 钉住的发布产物在构建时下载。
+`voice/` 是可选语音模块，规则见 `voice/AGENTS.md`。词库不在本目录内，由 `product-lock.json` 钉住的发布产物在构建时下载。
 
 ## 构建与测试
 
@@ -18,13 +18,13 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure --timeout 20
 ```
 
-`googlepinyinime-rev/src/share/`、`ngram/kenlm/` 和 `utfcpp/source` 现在都在树里，普通检出即可，不需要 `git submodule update`。
+`utfcpp/source` 和 `voice/third_party/` 现在都在树里，普通检出即可，不需要 `git submodule update`。
 
 **改了引擎就要跑测试。** 引擎的缺陷会以"某个输入模式偶发不出候选"的形式出现在前端，编译通过说明不了什么。
 
 ### 测试
 
-根 `CMakeLists.txt` 在 `BUILD_TESTING` 打开时构建 `tests/src/` 下的测试目标，`ctest` 运行切分契约、候选一致性、公开会话接口、数据路径、神经模型格式和契约检查。`tests/CMakeLists.txt` 是独立的开发入口，链接同一个 `MetasequoiaIme::Engine` 目标。
+根 `CMakeLists.txt` 在 `BUILD_TESTING` 打开时构建 `tests/src/` 下的测试目标，`ctest` 运行切分契约、候选一致性、公开会话接口、数据路径、旧用户日志回放和契约检查。`tests/CMakeLists.txt` 是独立的开发入口，链接同一个 `MetasequoiaIme::Engine` 目标。
 
 新增测试登记到根 `CMakeLists.txt` 的 `BUILD_TESTING` 块，并放进 `tests/src/`。
 
@@ -54,8 +54,7 @@ ctest --test-dir build --output-on-failure --timeout 20
 
 - 平局时偏好更短的首音节（`quanpin/quanpin_utils.cpp` 的 `cut_one_piece_min_segments`）。**这个判据是对的，不要翻成前向最长匹配**——在 48068 条带词典切分的多音节词上量过，翻向会从 99.605% 掉到 99.393%，因为拼音的 `n`/`ng` 歧义让前向最长匹配在中文上不成立
 - 歧义切分交给词典裁决，走 `quanpin_dictionary.cpp` 的备选切分路径，受 `kMaxSyllablesForMultipleSegmentations` 限制
-- 上一条是单词级（有整词就按词频比）。没有任何切分能命中整词的整句（`yibananzhao` 的一般按照 / 一把难找），由 `arbitrate_literal_segmentations` 对等音节数的字面切分各解一遍词格、按路径分裁决，只在整句来源开着时介入；预编辑跟着首选的切分走。上面的「平局取短首音节」在这里只是同分时的判据
-- `query()` 在每次按键上都会跑。往里加无条件的枚举或查询前先量耗时，`tests/src/test_pinyin.cpp` 里那个 timings 用例只打印不断言，拦不住回归。改切分或整句打分时，用 `eval_quanpin_sentence`（句子级评测集在 `tests/data/quanpin_sentence_cases.tsv`）对着真实词库的副本跑前后对比，它同时报每键耗时
+- `query()` 在每次按键上都会跑。往里加无条件的枚举或查询前先量耗时。改切分或纠错逻辑时，用 `eval_quanpin_autocorrect` 对着真实词库的副本跑前后对比
 
 ## 数据
 

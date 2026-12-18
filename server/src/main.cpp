@@ -13,9 +13,6 @@
 #include <windows.h>
 #include <fmt/xchar.h>
 #include <spdlog/spdlog.h>
-#include "cloud/cloud_ime.h"
-#include "ai/ai_assistant.h"
-#include "engine/neural/rescore_worker.h"
 #include "engine/contracts/assets/assets.h"
 #include "engine/core/runtime_paths.h"
 #include "global/globals.h"
@@ -24,8 +21,6 @@
 #include "utils/process_priority.h"
 #include "utils/single_instance.h"
 #include "session/session_factory.h"
-#include "settings/collocation_model.h"
-#include "statistics/stats_pipe.h"
 #include "voice-input/voice_input_service.h"
 
 namespace
@@ -120,8 +115,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
 
     // Initialize config
     InitImeConfig();
-    // 上一次退出时未能落位的模型更新在这里生效：必须早于任何会话创建（此时还没有 .gram 映射）。
-    collocation::ApplyPendingUpdates();
     VoiceInput::Initialize();
     Global::candidate_ui.page_size = GetConfiguredCandidatePageSize();
 
@@ -160,8 +153,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     std::thread aux_pipe_listener(FanyNamedPipe::AuxPipeEventListenerLoopThread);
     /* Short-lived TSF diagnostic batches; isolated from all control pipes. */
     std::thread tsf_diagnostic_pipe_listener(FanyNamedPipe::TsfDiagnosticPipeEventListenerLoopThread);
-    /* Input statistics frames: one-shot per flush, validated before aggregation. */
-    std::thread stats_pipe_listener(MsimeStats::StatsPipeEventListenerLoopThread);
 
     if (pipe_probe)
     {
@@ -172,15 +163,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
         Sleep(INFINITE);
     }
 
-    CloudIme::Start([](const std::string &candidate, const std::string &pinyin, uint64_t generation) {
-        FanyNamedPipe::EnqueueCloudCandidate(candidate, pinyin, generation);
-    });
-    AiAssistant::Start([](const std::string &candidate, const std::string &identity, uint64_t generation) {
-        FanyNamedPipe::EnqueueAiCandidate(candidate, identity, generation);
-    });
-    // 神经整句重排：打分在引擎自己的后台线程上跑，算完通过这个回调回到任务队列，由队列去重查候选。
-    // 不 Start 什么线程——没开这个开关的用户不会平白多一条。
-    neural::RescoreWorker::instance().set_ready_callback([] { FanyNamedPipe::EnqueueRescoredCandidates(); });
     // 高亮候选为纯 ASCII 英文词时，停靠在候选窗旁的 DR Dict 弹窗（词典里的音标与释义）。
     DrDictDock::Start();
     // 繁体模式的候选要按 s2t、t2tw、t2hk 与单字字表展开写法，几份字典第一次载入同样不该落在按键上。
@@ -194,8 +176,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     FanyNamedPipe::RegisterStatusSnapshotWindow(nullptr);
 
     DrDictDock::Stop();
-    AiAssistant::Stop();
-    CloudIme::Stop();
     VoiceInput::Shutdown();
 
     pipe_running = false;
@@ -208,8 +188,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     to_tsf_worker_thread_pipe_listener.join();
     aux_pipe_listener.join();
     tsf_diagnostic_pipe_listener.join();
-    stats_pipe_listener.join();
-    MsimeStats::ShutdownStatsPipe();
 
     ::CloseIpc();
     CoUninitialize();

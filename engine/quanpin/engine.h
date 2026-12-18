@@ -24,7 +24,6 @@ class QuanpinEngine
     int delete_by_pinyin_and_word(std::string pinyin, std::string word);
     int insert_word_to_series_cache(const std::string &pinyin, const std::string &word, CandidateSource source);
     int insert_word_to_series_cache(const QueryRequest &request, const std::string &word, CandidateSource source);
-    std::string search_sentence_from_ime_engine(const std::string &user_pinyin);
     void reset_state();
     void reset_cache();
     // 容错仲裁选中读音后的分段显示（大小写原样）；空表示当前串没有容错布局。
@@ -32,7 +31,6 @@ class QuanpinEngine
     {
         return dictionary_.fault_segmentation_with_cases();
     }
-    void reset_sentence_cache();
 
   private:
     QuanpinDictionary dictionary_;

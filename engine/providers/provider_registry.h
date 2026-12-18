@@ -17,10 +17,6 @@ class ProviderRegistry
     bool can_expand_initial_candidates(const QueryRequest &request, const std::vector<WordItem> &candidates) const;
     bool expand_initial_candidates(const QueryRequest &request, std::vector<WordItem> &candidates);
     void reset_cache(SchemeType scheme_type);
-    void reset_sentence_cache()
-    {
-        pinyin_provider_.reset_sentence_cache();
-    }
     int create_word(SchemeType scheme_type, std::string pinyin, std::string word);
     int update_weight_by_pinyin_and_word(SchemeType scheme_type, std::string pinyin, std::string word);
     int delete_by_pinyin_and_word(SchemeType scheme_type, std::string pinyin, std::string word);

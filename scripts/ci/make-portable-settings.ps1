@@ -16,9 +16,8 @@ param(
 #
 #   MetasequoiaIME_Portable_v<版本>\
 #     MetasequoiaImeSettings.exe     设置窗口本体
-#     *.dll                          它链接的运行时（libcurl、sqlite3 等）
-#     assets\settings\...            侧栏图标、皮肤预览图
-#     skins\...                      皮肤
+#     *.dll                          它链接的运行时（sqlite3 等）
+#     assets\settings\...            侧栏图标和界面图片
 #     run-settings.cmd               双击即可运行，帮你设好数据目录
 #     README.txt                     说明它是什么、不能做什么
 #
@@ -64,7 +63,7 @@ Get-ChildItem -LiteralPath $serverExeDir -File | Where-Object {
     $_.Extension -in @('.exe', '.dll') -and $_.Name -ne 'MetasequoiaImeServer.exe'
 } | Copy-Item -Destination $stageOut -Force
 
-# 2. 设置窗口要读的图片与皮肤。资源路径按「数据目录\assets\settings」解析
+# 2. 设置窗口要读的图片。资源路径按「数据目录\assets\settings」解析
 #    （native_settings_controls.cpp 的 AssetPath），所以必须落在 data\ 下面，不是 exe 旁边。
 $dataOut = Join-Path $stageOut 'data'
 New-Item -ItemType Directory -Path $dataOut -Force | Out-Null
@@ -72,11 +71,6 @@ New-Item -ItemType Directory -Path $dataOut -Force | Out-Null
 $assetsOut = Join-Path $dataOut 'assets'
 New-Item -ItemType Directory -Path $assetsOut -Force | Out-Null
 Copy-Item -LiteralPath $settingsAssets -Destination $assetsOut -Recurse -Force
-
-$skinsIn = Join-Path $appDataDir 'skins'
-if (Test-Path -LiteralPath $skinsIn) {
-    Copy-Item -LiteralPath $skinsIn -Destination $dataOut -Recurse -Force
-}
 
 # 3. 出厂配置模板：设置页读它来显示各默认值，与安装版的文件名保持一致。
 $factoryConfig = Join-Path $appDataDir 'config.default.toml'

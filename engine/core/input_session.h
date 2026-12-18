@@ -3,7 +3,6 @@
 #include "ime_session.h"
 #include "input_session_types.h"
 #include "punctuation_policy.h"
-#include "online_request_guard.h"
 #include "word_item.h"
 #include "../quanpin/engine.h"
 
@@ -39,8 +38,6 @@ class InputSession
     void enable_fixed_positions();
     bool set_frequency_adjustment(FrequencyAdjustmentOptions options);
     const FrequencyAdjustmentOptions &frequency_adjustment() const;
-    std::optional<OnlineQuery> online_query() const;
-    bool apply_online_candidate(const OnlineQuery &query, std::string candidate, CandidateSource source);
 
     void switch_scheme(SchemeType scheme_type);
     SchemeType scheme() const;
@@ -67,14 +64,6 @@ class InputSession
         std::string consumed_raw_input_with_cases;
     };
 
-    struct CloudQueryState
-    {
-        bool should_query = false;
-        std::string query_text;
-        std::string cache_key;
-        std::string committed_pinyin;
-    };
-
     struct CreatingWordProgress
     {
         std::string pinyin;
@@ -93,7 +82,6 @@ class InputSession
 
     void reset_state();
     void reset_cache();
-    void reset_sentence_cache();
 
     const std::vector<WordItem> &get_candidates() const;
     bool can_expand_initial_candidates() const;
@@ -120,7 +108,6 @@ class InputSession
     SelectionTransition advance_composition_after_selection(const std::string &selected_pinyin,
                                                             const std::string &selected_word,
                                                             const std::string &selected_canonical_pinyin);
-    CloudQueryState get_cloud_query_state() const;
     CreatingWordProgress update_creating_word_progress(const std::string &current_pinyin,
                                                        const std::string &current_word,
                                                        const std::string &selected_word,
@@ -130,18 +117,6 @@ class InputSession
     void set_fuzzy_pinyin_options(metasequoia::FuzzyPinyinOptions options)
     {
         engine_.set_fuzzy_pinyin_options(options);
-    }
-    void set_prefix_completion_options(metasequoia::PrefixCompletionOptions options)
-    {
-        engine_.set_prefix_completion_options(options);
-    }
-    void set_sentence_association(const SentenceAssociationOptions &options)
-    {
-        engine_.set_sentence_association(options);
-    }
-    void set_rescoring_context(std::string context)
-    {
-        engine_.set_rescoring_context(std::move(context));
     }
     void set_chinese_punctuation_enabled(bool enabled)
     {
@@ -174,7 +149,6 @@ class InputSession
     void reset_composition();
     void discard_abandoned_phrase_progress();
     std::optional<std::string> learn_candidate(std::size_t index);
-    std::optional<std::string> learn_sentence_candidate(const WordItem &selected);
     std::optional<std::string> adjust_candidate_frequency(std::size_t index, FrequencyAdjustmentOptions options,
                                                           bool force_top);
     std::optional<std::string> adjust_pinyin_candidate_frequency(const WordItem &selected,
@@ -196,6 +170,5 @@ class InputSession
     PunctuationPolicy punctuation_;
     FrequencyAdjustmentOptions frequency_adjustment_;
     bool frequency_adjustment_configured_ = false;
-    OnlineRequestGuard online_requests_;
 };
 } // namespace metasequoia

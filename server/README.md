@@ -27,7 +27,6 @@ $devLocalData = Join-Path $PWD 'build/dev-local'
 $devData = Join-Path $devLocalData 'metasequoiaime'
 New-Item -ItemType Directory -Force $devData | Out-Null
 Copy-Item MetasequoiaImeDict/out/* $devData -Force
-Copy-Item server/assets/tables/* $devData -Force
 Copy-Item server/assets/config/config.toml $devData -Force
 $devAssets = Join-Path $devData 'assets'
 New-Item -ItemType Directory -Force $devAssets | Out-Null
@@ -77,7 +76,7 @@ The server process includes a few built-in global shortcuts that are useful duri
   - terminate `MetasequoiaImeServer` immediately
 - `Ctrl + Shift + Alt + R`
   - restart `MetasequoiaImeServer`
-  - Settings exposes the same restart under 外观 → 重启输入法进程; it reaches the
+  - Settings exposes the same restart under 高级 → 重启输入法进程; it reaches the
     server over the Aux pipe because Settings runs in its own process
 - `Ctrl + Shift + Alt + C`
   - clear IME engine cache
@@ -101,8 +100,6 @@ The server process includes a few built-in global shortcuts that are useful duri
 
 ![](https://i.postimg.cc/FNcz9QTv/image.png)
 
-## Shared voice providers
+## Voice input
 
-The server links Engine VoiceCapture and Voice. WAV encoding and batch transcription/polish codecs come from the public library; Windows keeps provider configuration, SiliconFlow padding/retry behavior and Doubao streaming. Batch uploads are bounded to 20 MiB and responses to 1 MiB. Failed or empty polish responses retain the original transcript.
-
-本地 Release 构建脚本可通过 `-ManifestTool <mt.exe 路径>` 使用其他 Windows SDK；未指定时沿用现有 SDK 路径。配置、编译或 manifest 嵌入失败都会中止，避免安装器收集旧产物。
+The server owns on-device speech recognition. Engine VoiceCapture supplies microphone capture; the server loads the sherpa-onnx runtime and local model at run time, both downloaded only when the user requests them. Recognized text is committed locally through the Text Services Framework, SendInput or clipboard according to the configured commit mode. No audio or transcript is uploaded.

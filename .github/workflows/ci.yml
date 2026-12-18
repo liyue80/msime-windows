@@ -306,31 +306,6 @@ jobs:
         shell: pwsh
         run: ctest --no-tests=error --test-dir ui/build -C Release --verbose --timeout 60
 
-  # External skins are plain data, so the checks are the manifest contract the Server catalog
-  # enforces plus the example's installer; both run against the example and the skins/ collection.
-  skins:
-    name: Skins
-    runs-on: depot-windows-2025-8
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.14'
-      - name: Validate the example manifests and referenced assets
-        working-directory: examples/skin-examples
-        run: python -m unittest discover -s tests -v
-      - name: Validate the skins collection against the same contract
-        working-directory: examples/skin-examples
-        env:
-          MSIME_SKINS_DIR: ../../skins
-        run: python -m unittest discover -s tests -v
-      - name: Test install, activation and repeated installation in a temporary user directory
-        working-directory: examples/skin-examples
-        run: ./tests/install.ps1
-
   packaging:
     name: Package contents
     runs-on: depot-windows-2025-8
@@ -341,14 +316,6 @@ jobs:
         run: ./installer/tests/package-files.ps1
       - name: Test that the installer preserves user data on upgrade
         run: ./installer/tests/preserve-user-data.ps1
-      - name: Check installer cloud choice and config preservation
-        run: python ./installer/tests/test_cloud_choice.py
-      - name: Test cloud choice with Inno Setup
-        run: ./installer/tests/cloud-choice.ps1
-      - name: Test that bundled skins back up changed user copies before overwriting
-        run: ./installer/tests/bundled-skins.ps1
-      - name: Test that upgrades keep the desktop neural model and sc.lm older packages shipped
-        run: ./installer/tests/retired-models.ps1
       - name: Stop local packaging after failed component builds
         run: ./installer/tests/build-failures.ps1
       - name: Test local Server test entrypoints in a moved checkout
