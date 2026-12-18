@@ -1,10 +1,11 @@
 #include "../contracts/assets/assets.h"
+#include "../core/data_path.h"
+#include "../core/runtime_paths.h"
 #include "../contracts/dictionary/format.h"
 #include "quanpin_query.h"
 
 #include "fuzzy_pinyin.h"
 #include "quanpin_utils.h"
-#include "../shuangpin/shuangpin_utils.h"
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -320,7 +321,8 @@ bool needs_mixed_jianpin_query(const Segments &segments, QuerySource source)
         {
             return true;
         }
-        return source == QuerySource::Shuangpin && is_two_letter_initial(segment);
+        (void)source;
+        return false;
     });
 }
 
@@ -369,12 +371,13 @@ bool matches_mixed_segments(const std::string &key, const Segments &segments, Qu
             return false;
         }
 
-        const bool is_strict_shuangpin_initial = source == QuerySource::Shuangpin && is_two_letter_initial(expected);
+        const bool is_strict_shuangpin_initial = false;
+        (void)source;
         // 全拼把 zh/ch/sh 当声母段时按声母比，而不是整段相等：zhg 的 zh 要认 zhang。
         const bool is_quanpin_two_letter_initial = source == QuerySource::Quanpin && is_two_letter_initial(expected);
         if (expected.size() == 1 || is_strict_shuangpin_initial || is_quanpin_two_letter_initial)
         {
-            if (source == QuerySource::Shuangpin || is_quanpin_two_letter_initial)
+            if (is_quanpin_two_letter_initial)
             {
                 if (extract_initial_token(actual) != expected)
                 {
@@ -1117,7 +1120,7 @@ std::string segments_to_jianpin(const Segments &segments)
 
 std::string get_default_db_path()
 {
-    return metasequoia::path_to_utf8(shuangpin::get_data_file_path(metasequoia::assets::main_dictionary));
+    return metasequoia::path_to_utf8(metasequoia::RuntimePaths::legacy().dictionary(metasequoia::assets::main_dictionary));
 }
 
 void warm_up(sqlite3 *db, std::unordered_map<std::string, sqlite3_stmt *> &statement_cache)

@@ -4,7 +4,6 @@
 #include "defines/defines.h"
 #include "defines/globals.h"
 #include "global/globals.h"
-#include "ipc/candidate_translation_policy.h"
 #include "ipc/event_listener.h"
 #include "ipc/ipc.h"
 #include "log/candidate_diag_log.h"
@@ -31,7 +30,6 @@
 #include "msimeui/Theme.h"
 #include "msimeui/Window.h"
 
-#include "engine/common/helpcode_utils.h"
 #include "engine/core/scheme_type.h"
 #include "engine/core/word_item.h"
 
@@ -249,7 +247,7 @@ void CandidatePresenter::ApplySkin()
                 << GetConfiguredCandidateFont() << '|' << GetConfiguredCandidateFontSize() << '|'
                 << GetConfiguredCandidateWindowPreeditFontSize() << '|' << GetConfiguredCandidateWindowLayout() << '|'
                 << GetConfiguredCandidateTextColor() << '|' << GetConfiguredCandidateWindowPreeditStyle();
-    fingerprint << '|' << GetConfiguredCandidateEnglishFont() << '|' << GetConfiguredCandidateWindowFitContent();
+    fingerprint << '|' << GetConfiguredCandidateWindowFitContent();
     // 卷轴展开网格的列数上限跟每页候选数走。
     fingerprint << '|' << GetConfiguredCandidatePageSize();
     // 同一个外部皮肤的 skin.toml 或图片改了，只有强制重载能看出来；带上重载代数让 D2D 也重读 manifest。
@@ -277,7 +275,7 @@ void CandidatePresenter::ApplySkin()
     settings.horizontal = GetConfiguredCandidateWindowLayout() == "horizontal";
     settings.fontSize = static_cast<float>((std::max)(12, GetConfiguredCandidateFontSize()));
     settings.preeditFontSize = static_cast<float>((std::max)(12, GetConfiguredCandidateWindowPreeditFontSize()));
-    settings.fontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(GetConfiguredCandidateEnglishFont()));
+    settings.fontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(GetConfiguredCandidateFont()));
     settings.resolveFontFamily = [](const std::string &family) {
         return string_to_wstring(ResolveSystemFontFamilyForCss(family));
     };
@@ -348,34 +346,6 @@ std::uint64_t CandidatePresenter::FillItemsFromUi()
             page->letter_labels && i < 26 ? std::wstring(1, static_cast<wchar_t>(L'a' + i)) : std::to_wstring(i + 1);
         item.text = words.back().text + words.back().badge;
         item.annotation = string_to_wstring(view.annotation);
-        // 译文开关关着时工作线程不给候选填译文（见 PrepareCandidateTranslationRequest），这里有就画；
-        // 音标（英文候选的不受译文开关管）画在译文前面，用词性那种次要色。
-        if (!view.phonetic.empty())
-        {
-            const std::wstring phonetic = L"/" + string_to_wstring(view.phonetic) + L"/";
-            item.translationRuns.push_back(
-                {0, static_cast<UINT32>(phonetic.size()), msimeui::CandidateList::TextRunRole::Secondary});
-            item.translation = phonetic;
-            if (!view.translation.empty())
-                item.translation += L"  ";
-        }
-        if (!view.translation.empty())
-        {
-            // 逐段转成 UTF-16 再拼起来，区间按拼出来的串计。
-            for (const auto &segment : FanyImeIpc::SegmentTranslationGloss(view.translation))
-            {
-                const std::wstring text = string_to_wstring(segment.text);
-                if (segment.kind != FanyImeIpc::TranslationSegmentKind::Text)
-                {
-                    item.translationRuns.push_back({static_cast<UINT32>(item.translation.size()),
-                                                    static_cast<UINT32>(text.size()),
-                                                    segment.kind == FanyImeIpc::TranslationSegmentKind::Separator
-                                                        ? msimeui::CandidateList::TextRunRole::Delimiter
-                                                        : msimeui::CandidateList::TextRunRole::Secondary});
-                }
-                item.translation += text;
-            }
-        }
         items.push_back(std::move(item));
     }
     ignoreSelectionCallback_ = true;

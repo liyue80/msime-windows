@@ -247,26 +247,8 @@ set(SRC_FILES
     "./src/ai/jev_client.cpp"
     "./src/ai/chat_completions.h"
     "./src/ai/chat_request_params.h"
-    "./src/clipboard/clipboard_history.cpp"
-    "./src/clipboard/clipboard_history.h"
-    "./src/cloud/ai_translation.cpp"
-    "./src/cloud/ai_translation.h"
     "./src/cloud/cloud_ime.cpp"
     "./src/cloud/cloud_ime.h"
-    "./src/cloud/cloud_translation.cpp"
-    "./src/cloud/cloud_translation.h"
-    "./src/cloud/custom_translation.cpp"
-    "./src/cloud/custom_translation.h"
-    "./src/cloud/aliyun_mt.cpp"
-    "./src/cloud/aliyun_mt.h"
-    "./src/cloud/bilibili_translation.cpp"
-    "./src/cloud/bilibili_translation.h"
-    "./src/cloud/niutrans_translation.cpp"
-    "./src/cloud/niutrans_translation.h"
-    "./src/cloud/tencent_tmt.cpp"
-    "./src/cloud/tencent_tmt.h"
-    "./src/cloud/translation_gloss.cpp"
-    "./src/cloud/translation_gloss.h"
     "./src/config/credential_protection.cpp"
     "./src/config/credential_protection.h"
     "./src/config/ime_config.cpp"
@@ -279,7 +261,6 @@ set(SRC_FILES
     "./src/config/ime_config_internal.h"
     "./src/config/ime_config_keys.cpp"
     "./src/config/ime_config_services.cpp"
-    "./src/config/ime_config_shuangpin.cpp"
     "./src/config/ime_config_sync.cpp"
     "./src/config/ime_config_template.cpp"
     "./src/config/ime_config_theme.cpp"
@@ -293,13 +274,7 @@ set(SRC_FILES
     "./src/conversion/traditional_spelling_index.cpp"
     "./src/conversion/traditional_spelling_index.h"
     "./src/defines/defines.h"
-    "./src/english/english_candidate_text_policy.h"
-    "./src/english/english_ime.cpp"
-    "./src/english/english_ime.h"
-    "./src/english/windows_spell_checker.cpp"
-    "./src/english/windows_spell_checker.h"
     "./src/global/globals.h"
-    "./src/ipc/candidate_translation_policy.h"
     "./src/ipc/event_listener.cpp"
     "./src/ipc/event_listener.h"
     "./src/ipc/event_listener_async_candidates.cpp"
@@ -315,9 +290,6 @@ set(SRC_FILES
     "./src/ipc/voice_composition_pipe.h"
     "./src/ipc/voice_control_dispatch.cpp"
     "./src/ipc/voice_control_dispatch.h"
-    "./src/mixed/date_time_candidates.h"
-    "./src/mixed/mixed_candidates.cpp"
-    "./src/mixed/mixed_candidates.h"
     "./src/log/fanylog.cpp"
     "./src/log/fanylog.h"
     "./src/log/candidate_diag_log.cpp"
@@ -330,17 +302,13 @@ set(SRC_FILES
     "./src/settings/settings_launcher.cpp"
     "./src/settings/settings_launcher.h"
     "./src/settings/api_credential_test.cpp"
+    "./src/utils/credential_text.cpp"
+    "./src/utils/credential_text.h"
     "./src/settings/api_credential_test.h"
     "./src/settings/api_credential_test_request.h"
     "./src/settings/collocation_model.cpp"
     "./src/settings/collocation_model.h"
     # 后台检查更新与自动下载：轮询跑在常驻的 Server 上，关掉设置窗口也不中断。
-    "./src/settings/update_channel.cpp"
-    "./src/settings/update_channel.h"
-    "./src/settings/update_check.cpp"
-    "./src/settings/update_check.h"
-    "./src/settings/native/native_settings_update_download.cpp"
-    "./src/settings/native/native_settings_update_download.h"
     "./src/skin/candidate_skin_catalog.cpp"
     "./src/skin/candidate_skin_catalog.h"
     "./src/session/engine_input_session.cpp"
@@ -372,6 +340,8 @@ set(SRC_FILES
     "./src/utils/dr_dict_lookup.h"
     "./src/utils/dr_dict_lookup_policy.h"
     "./src/utils/ime_paths.cpp"
+    "./src/utils/credential_text.cpp"
+    "./src/utils/credential_text.h"
     "./src/utils/ime_utils.cpp"
     "./src/utils/ime_utils.h"
     "./src/utils/network_proxy.cpp"
@@ -526,8 +496,6 @@ add_executable(${EMOJI_EXECUTABLE_NAME} WIN32
     "./src/emoji-panel/main.cpp"
     "./src/emoji-panel/emoji_panel.rc"
     "./src/emoji-panel/resource.h"
-    "./src/clipboard/clipboard_history.cpp"
-    "./src/clipboard/clipboard_history.h"
     "./src/utils/ime_paths.cpp"
     "./src/utils/surface_theme_config.cpp"
     "./src/utils/surface_theme_config.h"
@@ -550,51 +518,11 @@ add_custom_command(TARGET ${EMOJI_EXECUTABLE_NAME} POST_BUILD
         $<TARGET_FILE_DIR:${EMOJI_EXECUTABLE_NAME}>
 )
 
-set(KEYBOARD_EXECUTABLE_NAME "MetasequoiaImeKeyboardPanel")
-add_executable(${KEYBOARD_EXECUTABLE_NAME} WIN32
-    "./src/keyboard-panel/KeyboardPanel.cpp"
-    "./src/keyboard-panel/KeyboardPanel.h"
-    "./src/keyboard-panel/main.cpp"
-    "./src/keyboard-panel/keyboard_panel.rc"
-    "./src/keyboard-panel/resource.h"
-    "./src/utils/ime_paths.cpp"
-    "./src/utils/surface_theme_config.cpp"
-    "./src/utils/surface_theme_config.h"
-)
-target_link_libraries(${KEYBOARD_EXECUTABLE_NAME} PRIVATE msimeui shell32 advapi32 ole32)
-target_compile_definitions(${KEYBOARD_EXECUTABLE_NAME} PRIVATE
-    NOMINMAX=1
-    WIN32_LEAN_AND_MEAN=1
-)
-if(MSVC)
-    target_compile_options(${KEYBOARD_EXECUTABLE_NAME} PRIVATE /W4 /permissive-)
-endif()
-add_dependencies(${PROJECT_NAME} ${KEYBOARD_EXECUTABLE_NAME})
-
-set(HANDWRITING_EXECUTABLE_NAME "MetasequoiaImeHandwritingPanel")
-add_executable(${HANDWRITING_EXECUTABLE_NAME} WIN32
-    "./src/handwriting-panel/HandwritingPanel.cpp"
-    "./src/handwriting-panel/HandwritingPanel.h"
-    "./src/handwriting-panel/main.cpp"
-    "./src/handwriting-panel/handwriting_panel.rc"
-    "./src/handwriting-panel/resource.h"
-    "./src/utils/ime_paths.cpp"
-    "./src/utils/surface_theme_config.cpp"
-    "./src/utils/surface_theme_config.h"
-)
-target_link_libraries(${HANDWRITING_EXECUTABLE_NAME} PRIVATE msimeui windowsapp.lib shell32 advapi32 ole32)
-target_compile_definitions(${HANDWRITING_EXECUTABLE_NAME} PRIVATE
-    NOMINMAX=1
-    WIN32_LEAN_AND_MEAN=1
-)
-if(MSVC)
-    target_compile_options(${HANDWRITING_EXECUTABLE_NAME} PRIVATE /W4 /permissive-)
-endif()
-add_dependencies(${PROJECT_NAME} ${HANDWRITING_EXECUTABLE_NAME})
-
 set(SETTINGS_EXECUTABLE_NAME "MetasequoiaImeSettings")
 add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/settings_app.cpp"
+    "./src/utils/credential_text.cpp"
+    "./src/utils/credential_text.h"
     "./src/ai/chat_request_params.h"
     "./src/settings/api_credential_test.cpp"
     "./src/settings/api_credential_test.h"
@@ -635,8 +563,6 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/input_method_install.cpp"
     "./src/settings/input_method_install.h"
     # 设置页要判断通道、读后台下载的结果，只用到通道判定与状态文件，不引轮询线程。
-    "./src/settings/update_channel.cpp"
-    "./src/settings/update_channel.h"
     "./src/settings/settings_launcher.cpp"
     "./src/settings/settings_launcher.h"
     "./src/settings/native/native_settings_bindings.cpp"
@@ -657,7 +583,6 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/native/native_settings_window.h"
     "./src/settings/native/native_page_appearance.cpp"
     "./src/settings/native/native_page_input.cpp"
-    "./src/settings/native/native_page_helpcode.cpp"
     "./src/settings/native/native_page_model_combo.cpp"
     "./src/settings/native/native_page_model_combo.h"
     "./src/settings/native/native_page_shortcut.cpp"
@@ -671,9 +596,6 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/native/native_page_voice.cpp"
     "./src/settings/native/native_page_voice_fields.cpp"
     "./src/settings/native/native_page_voice_fields.h"
-    "./src/settings/native/native_page_screenkb.cpp"
-    "./src/settings/native/native_page_handwriting.cpp"
-    "./src/settings/native/native_page_tools.cpp"
     "./src/settings/native/native_page_ai.cpp"
     "./src/settings/native/native_page_floating_toolbar.cpp"
     "./src/settings/native/native_page_stats.cpp"
@@ -683,8 +605,6 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/native/native_page_help_widgets.cpp"
     "./src/settings/native/native_page_help_widgets.h"
     "./src/settings/native/native_page_about.cpp"
-    "./src/settings/native/native_settings_update_download.cpp"
-    "./src/settings/native/native_settings_update_download.h"
     "./src/settings/native/native_page_feedback.cpp"
     "./src/skin/candidate_skin_catalog.cpp"
     "./src/skin/candidate_skin_catalog.h"
@@ -725,7 +645,6 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/config/ime_config_internal.h"
     "./src/config/ime_config_keys.cpp"
     "./src/config/ime_config_services.cpp"
-    "./src/config/ime_config_shuangpin.cpp"
     "./src/config/ime_config_sync.cpp"
     "./src/config/ime_config_template.cpp"
     "./src/config/ime_config_theme.cpp"
@@ -739,26 +658,10 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/ai/ai_assistant_reply.h"
     "./src/ai/ai_assistant_request.cpp"
     "./src/ai/ai_assistant_request.h"
-    "./src/cloud/ai_translation.cpp"
-    "./src/cloud/ai_translation.h"
-    "./src/cloud/custom_translation.cpp"
-    "./src/cloud/custom_translation.h"
-    "./src/cloud/aliyun_mt.cpp"
-    "./src/cloud/aliyun_mt.h"
-    "./src/cloud/bilibili_translation.cpp"
-    "./src/cloud/bilibili_translation.h"
-    "./src/cloud/niutrans_translation.cpp"
-    "./src/cloud/niutrans_translation.h"
-    "./src/cloud/tencent_tmt.cpp"
-    "./src/cloud/tencent_tmt.h"
-    "./src/cloud/translation_gloss.cpp"
-    "./src/cloud/translation_gloss.h"
     "./src/voice-input/doubao_asr_client.cpp"
     "./src/voice-input/doubao_asr_client.h"
     "./src/voice-input/voice_providers.cpp"
     "./src/voice-input/voice_providers.h"
-    "./src/clipboard/clipboard_history.cpp"
-    "./src/clipboard/clipboard_history.h"
     "./src/utils/common_utils.cpp"
     "./src/utils/common_utils.h"
     "./src/utils/hanzi_pinyin.cpp"
@@ -849,8 +752,6 @@ msime_add_version_resource(${WATCHDOG_EXECUTABLE_NAME} "Metasequoia IME watchdog
 msime_add_version_resource(${DICTIONARY_REPLAY_EXECUTABLE_NAME} "Metasequoia IME user dictionary replay tool" "${DICTIONARY_REPLAY_EXECUTABLE_NAME}.exe")
 msime_add_version_resource(${DICTIONARY_BUILD_EXECUTABLE_NAME} "Metasequoia IME dictionary build tool" "${DICTIONARY_BUILD_EXECUTABLE_NAME}.exe")
 msime_add_version_resource(${EMOJI_EXECUTABLE_NAME} "Metasequoia IME emoji panel" "${EMOJI_EXECUTABLE_NAME}.exe")
-msime_add_version_resource(${KEYBOARD_EXECUTABLE_NAME} "Metasequoia IME on-screen keyboard panel" "${KEYBOARD_EXECUTABLE_NAME}.exe")
-msime_add_version_resource(${HANDWRITING_EXECUTABLE_NAME} "Metasequoia IME handwriting panel" "${HANDWRITING_EXECUTABLE_NAME}.exe")
 msime_add_version_resource(${SETTINGS_EXECUTABLE_NAME} "Metasequoia IME settings" "${SETTINGS_EXECUTABLE_NAME}.exe")
 
 if(BUILD_TESTING)

@@ -331,13 +331,6 @@ bool IsCharacterSetInputModeToggle(UINT code, UINT modifiers)
            FanyUtils::ReadConfiguredSwitchLanguageHotkeys().character_set_ctrl_shift_f;
 }
 
-bool IsTrilingualCycleEnabled()
-{
-    return Global::TrilingualCycleEnabled.load(std::memory_order_relaxed) &&
-           (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 && (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 &&
-           SupportsTrilingualCycle();
-}
-
 void PostOwnerMessageWithSyncFallback(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
     if (!window || !IsWindow(window))
@@ -623,8 +616,7 @@ BOOL CMetasequoiaIME::_IsKeyEaten(         //
         // foreground checks; here only the input modes are added, and the
         // classification must match _DispatchKeyDown's probe exactly so a
         // claimed key is never handed back.
-        if (isPunctuation && !isDoubleSingleByte && !isComposing && candidateMode == CANDIDATE_NONE &&
-            !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed))
+        if (isPunctuation && !isDoubleSingleByte && !isComposing && candidateMode == CANDIDATE_NONE)
         {
             if (wch == L' ' && _CanInterceptSmartPunctuationConvert())
             {
@@ -1378,16 +1370,6 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             // TestKeyDown owned this key. Do not send it as ordinary input.
             return KeyDownDispatchResult::Complete;
         }
-        if (KeystrokeState.Function == FUNCTION_CYCLE_INPUT_MODE && !SupportsTrilingualCycle())
-        {
-            // A reconnect may replace the peer after the language hotkey was queued.
-            // Keep it eaten, but never send a cycle to an unnegotiated Server.
-            // Later keys were projected into its destination, so discard that
-            // queue along with the now-unusable projection.
-            _ResetSessionAfterFailure(DeferredKeyFailureKind::Resync);
-            return KeyDownDispatchResult::Complete;
-        }
-
         // Without the capability the toggle goes out as the legacy KeyEvent. A custom
         // chord queued before a reconnect to such a Server has no legacy form.
         const bool sendInputStateAction =
@@ -1401,32 +1383,6 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
         Global::Keycode = code;
         Global::wch = wch;
         Global::ModifiersDown = capturedModifiers;
-        if (KeystrokeState.Function == FUNCTION_SERVER_COMPOSITION_REWRITE)
-        {
-            // Same re-check as the horizontal arrows below: the flag is what makes the Server answer this key with
-            // the rewritten composition. Without it -- or without the message window whose async path applies that
-            // answer -- both sides fall back to the plain key. A letter only gets here as the paging helpcode
-            // trigger; Backspace may be routed by either feature and then carries every flag that applies, the
-            // Server sorting out which one rewrites.
-            const bool letter = code >= 'A' && code <= 'Z';
-            bool flagged = false;
-            if (!letter && UsesDirectHelpcodeEndTrigger() && _msgWndHandle)
-            {
-                Global::ModifiersDown |= FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite;
-                flagged = true;
-            }
-            if ((letter || code == VK_BACK) && UsesPagingHelpcodeTrigger() && _msgWndHandle)
-            {
-                Global::ModifiersDown |= FanyImePipeFlags::PagingHelpcodeRewrite;
-                flagged = true;
-            }
-            if (!flagged)
-            {
-                KeystrokeState.Function = letter            ? FUNCTION_INPUT
-                                          : code == VK_BACK ? FUNCTION_BACKSPACE
-                                                            : FUNCTION_PUNCTUATION;
-            }
-        }
         if (KeystrokeState.Function == FUNCTION_MOVE_LEFT_CANDIDATE ||
             KeystrokeState.Function == FUNCTION_MOVE_RIGHT_CANDIDATE)
         {
@@ -1444,16 +1400,6 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                     KeystrokeState.Function == FUNCTION_MOVE_LEFT_CANDIDATE ? FUNCTION_MOVE_LEFT : FUNCTION_MOVE_RIGHT;
             }
         }
-        if (KeystrokeState.Function == FUNCTION_CYCLE_INPUT_MODE)
-        {
-            // Mark the request explicitly and carry this host's own state: the
-            // Server cycles from it, not from whichever host it last heard from.
-            // Every key before this one has been applied, so it is current.
-            Global::ModifiersDown |= FanyImeTrilingualInput::EncodeCycleRequest(
-                _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE,
-                Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed));
-        }
-
         // Password fields keep their text away from the AI assistant. The field
         // is read only while the assistant uploads context, and only on the key
         // that starts a composition; the answer holds until the next one.
@@ -1529,13 +1475,6 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             _msgWndHandle)
         {
             _PostAsyncKeyRequest(WM_AsyncServerCandidateKey, code, wch, requestId, {}, 0, 0, deferredReplayToken);
-            return deferredReplayToken != 0 ? KeyDownDispatchResult::AwaitingCompletion
-                                            : KeyDownDispatchResult::Complete;
-        }
-
-        if (KeystrokeState.Function == FUNCTION_CYCLE_INPUT_MODE && _msgWndHandle)
-        {
-            _PostAsyncKeyRequest(WM_AsyncCycleInputMode, code, wch, requestId, {}, 0, 0, deferredReplayToken);
             return deferredReplayToken != 0 ? KeyDownDispatchResult::AwaitingCompletion
                                             : KeyDownDispatchResult::Complete;
         }

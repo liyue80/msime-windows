@@ -51,9 +51,6 @@ std::string canonical_umlaut_spelling(std::string syllable);
 // 云输入）认的 ü 写法：nve→nue、lve→lue、jv→ju……只在送进这两个解码器前用，
 // 词库与词格查询要的是 canonical_umlaut_spelling 那一侧的写法。
 std::string to_google_spelling(const std::string &segmentation);
-size_t detect_active_helpcode_length(const std::string &raw_input, const std::string &raw_input_with_cases);
-std::string strip_active_helpcodes(const std::string &raw_input, const std::string &raw_input_with_cases);
-std::string strip_active_helpcodes_with_cases(const std::string &raw_input, const std::string &raw_input_with_cases);
 std::vector<Segments> sparse_pinyin_fallback_segments(const Segments &segments);
 
 // Autocorrection type bits passed to autocorrect_cut. One mask lets the dictionary

@@ -41,7 +41,6 @@ inline constexpr bool CountsTowardFirstWordSelection(const WordItem &item)
     case CandidateSource::UserDatabase:
     case CandidateSource::CloudSuggestion:
     case CandidateSource::AiSuggestion:
-    case CandidateSource::QuickPhrase:
     case CandidateSource::Generated:
     case CandidateSource::NeuralDesktop:
     case CandidateSource::NeuralKeyboard:
@@ -52,11 +51,6 @@ inline constexpr bool CountsTowardFirstWordSelection(const WordItem &item)
         // same source value is also used for synthetic raw/translation items,
         // and only the sentence-association marker tells them apart.
         return item.sentence_association;
-    case CandidateSource::EnglishDictionary:
-    case CandidateSource::Emoji:
-    case CandidateSource::Kaomoji:
-    case CandidateSource::Symbol:
-    case CandidateSource::DateTime:
         return false;
     }
     return false;

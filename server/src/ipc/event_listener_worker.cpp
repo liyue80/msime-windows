@@ -23,9 +23,7 @@
 #include <utf8.h>
 #include "global/globals.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
-#include "mixed/date_time_candidates.h"
 #include "window/caret_state_indicator_policy.h"
-#include "english/english_ime.h"
 #include "config/ime_config.h"
 #include "conversion/chinese_converter.h"
 #include "ipc/traditional_variant_choice_journal.h"
@@ -43,7 +41,7 @@ namespace
 {
 std::shared_ptr<IInputSession> PersistentInputSession()
 {
-    return g_r_mode_original_session ? g_r_mode_original_session : g_inputSession;
+    return g_inputSession;
 }
 
 // A task that waited at least this long was delivered behind a stalled worker,
@@ -89,31 +87,6 @@ void PostHideCaretState()
 
 // 日期时间候选的右键操作按格式 ID（item.pinyin）记，不按文字：日期文本每天都变。置顶挪进学到的
 // 顺序，固定位置借用 fixed_candidate_positions；删除没有意义（格式不是词库里的行），不做。
-void ApplyDateTimeCandidateUiAction(FanyNamedPipe::TaskType type, const WordItem &item, int fixed_position)
-{
-    const std::string keyword = DateTimeKeywordForFormat(item.pinyin);
-    const std::string category = metasequoia::local_modes::date_time_category(keyword);
-    if (category.empty())
-        return;
-    const std::string user_db_path = user_dictionary::default_user_db_path();
-    const std::string context_key = user_dictionary::date_time_fixed_position_context(category);
-    switch (type)
-    {
-    case FanyNamedPipe::TaskType::UiPinCandidate:
-        (void)user_dictionary::pin_date_time_format(
-            user_db_path, category, metasequoia::local_modes::date_time_format_ids(keyword), item.pinyin);
-        break;
-    case FanyNamedPipe::TaskType::UiFixCandidatePosition:
-        (void)user_dictionary::set_fixed_position(user_db_path, context_key, item.pinyin, item.pinyin, fixed_position);
-        break;
-    case FanyNamedPipe::TaskType::UiClearCandidatePosition:
-        (void)user_dictionary::clear_fixed_position(user_db_path, context_key, item.pinyin, item.pinyin);
-        break;
-    default:
-        break;
-    }
-}
-
 // The pipe server accepts clients before the candidate window exists, so an
 // activation can arrive with nowhere to deliver it. Held here until the window
 // creation path can replay it.
@@ -153,17 +126,6 @@ struct Task
     std::string ai_identity;
     uint64_t ai_generation = 0;
     std::optional<metasequoia::OnlineQuery> online_query;
-    std::vector<WordItem> english_candidates;
-    std::string english_input;
-    uint64_t english_generation = 0;
-    std::vector<EnglishIme::TranslationResult> translation_results;
-    uint64_t translation_generation = 0;
-    bool translation_merge = false;
-    // ApplyCandidatePhonetics：词库查回来的音标。
-    std::vector<EnglishIme::Phonetic> phonetics;
-    MixedCandidates::Result mixed_result;
-    std::string mixed_input;
-    uint64_t mixed_generation = 0;
     std::string session_pinyin;
     std::string session_word;
     bool session_pinyin_is_canonical = false;
@@ -534,7 +496,7 @@ void WorkerThread()
                 SyncServerCapsLockState(*capsLockSnapshot);
             const bool capsLockEnabled =
                 capsLockSnapshot.has_value() ? *capsLockSnapshot : GetServerCapsLockState() != 0;
-            const bool japaneseMode = GetActiveInputMode() == "japanese";
+            const bool japaneseMode = false;
             if (FanyImeUi::ShouldShowInputModeEvent(trigger, GetConfiguredCaretStateIndicatorOnFocus(), capsLockEnabled,
                                                     imeEnabled, japaneseMode))
             {
@@ -546,7 +508,7 @@ void WorkerThread()
 
         case TaskType::PuncSwitch: {
             PostCaretStateBadge(FanyImeUi::PunctuationBadge(task.pipe_data.keycode != 0, task.pipe_data.wch != 0,
-                                                            GetActiveInputMode() == "japanese"),
+                                                            false),
                                 task.pipe_data.point[0], task.pipe_data.point[1]);
             break;
         }
@@ -565,27 +527,6 @@ void WorkerThread()
 
         case TaskType::ApplyAiCandidate: {
             ApplyAiCandidate(task.ai_candidate, task.ai_identity, task.ai_generation, task.online_query);
-            break;
-        }
-
-        case TaskType::ApplyEnglishCandidates: {
-            ApplyEnglishCandidates(std::move(task.english_candidates), task.english_input, task.english_generation);
-            break;
-        }
-
-        case TaskType::ApplyCandidateTranslations: {
-            ApplyCandidateTranslations(std::move(task.translation_results), task.translation_generation,
-                                       task.translation_merge);
-            break;
-        }
-
-        case TaskType::ApplyMixedCandidates: {
-            ApplyMixedCandidates(std::move(task.mixed_result), task.mixed_input, task.mixed_generation);
-            break;
-        }
-
-        case TaskType::ApplyCandidatePhonetics: {
-            ApplyCandidatePhonetics(std::move(task.phonetics));
             break;
         }
 
@@ -744,23 +685,11 @@ void WorkerThread()
                 (caps_state << 3) | (effective_cn << 2) | (fullwidth_state << 1) | punctuation_state;
             if (FanyImeIpc::ShouldResetCompositionForImeMode(effective_cn != 0))
             {
-                if (effective_cn == 0)
-                    SetEnglishInputMode(false);
                 PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
                 ClearState();
             }
             RememberClientStatusSnapshot(task.client_id, packed_state);
             PublishStatusSnapshotValue(packed_state);
-            break;
-        }
-
-        case TaskType::ExitEnglishInputMode: {
-            if (g_english_input_mode)
-            {
-                SetEnglishInputMode(false);
-                PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
-                ClearState();
-            }
             break;
         }
 
@@ -822,31 +751,8 @@ void WorkerThread()
             {
                 break;
             }
-            if (metasequoia::local_modes::is_date_time_menu_item(item))
-            {
+            if (item.source == CandidateSource::Generated || item.latin_word)
                 break;
-            }
-            if (item.source == CandidateSource::DateTime)
-            {
-                ApplyDateTimeCandidateUiAction(task.type, item, task.fixed_position);
-                if (g_date_time_page_active)
-                    RebuildDateTimeCandidatePage();
-                else
-                    PrepareCandidateList(task.client_id, task.activation_epoch);
-                RequestShowCandidateWindow();
-                break;
-            }
-            if (item.source == CandidateSource::QuickPhrase || item.source == CandidateSource::Emoji ||
-                item.source == CandidateSource::Kaomoji || item.source == CandidateSource::Symbol ||
-                item.source == CandidateSource::Generated || item.latin_word)
-            {
-                break;
-            }
-            // 日文候选没有拼音词库的行：置顶会按罗马音键写进拼音日志，升级回放时变成中文候选（#869）。
-            if (task.type == TaskType::UiPinCandidate && item.scheme == SchemeType::JapaneseRomaji)
-            {
-                break;
-            }
             // 长词前缀补全（#1343）的键比首选长：置顶会拿同页别的键的权重当阶梯，固定位置会把它钉在首选的
             // 输入下面，下次首选换了它还占着那一格。删除照常，按它自己的完整读音删。
             if (item.prefix_completion &&
@@ -855,54 +761,27 @@ void WorkerThread()
                 break;
             }
 
-            const bool english_candidate = item.source == CandidateSource::EnglishDictionary;
             const auto ranking_keys = RankingKeysForCandidate(item);
             const FanyImeIpc::VariantChoiceScope variant_choice_scope = CurrentVariantChoiceScope(item);
-            const std::string context_key = english_candidate ? EnglishRankingContextKey() : ranking_keys.first;
-            const std::string entry_key = english_candidate ? item.pinyin : ranking_keys.second;
+            const std::string context_key = ranking_keys.first;
+            const std::string entry_key = ranking_keys.second;
 
             if (task.type == TaskType::UiPinCandidate)
             {
-                if (english_candidate)
-                {
-                    (void)user_dictionary::adjust_english_candidate_ranking(
-                        CommonUtils::get_ime_data_path() + "\\english.db", user_dictionary::default_user_db_path(),
-                        context_key, Global::candidate_ui.items, entry_key, item.word, "pin", 1, 1, true);
-                    // 上面只把它排到英文里的第一；混输里还要把这个输入的英文槽位挪到首位。
-                    if (!g_english_input_mode && !IsYModeInput(g_inputSession->get_pinyin_sequence_with_cases()))
-                        (void)user_dictionary::set_english_slot(user_dictionary::default_user_db_path(),
-                                                                EnglishInputKey(), 0);
-                }
-                else
-                    (void)user_dictionary::adjust_candidate_ranking(
-                        CommonUtils::get_ime_data_path() + "\\msime.db", user_dictionary::default_user_db_path(),
-                        context_key, FanyImeIpc::FirstVariantsOnly(Global::candidate_ui.items), entry_key, item.word,
-                        "pin", 1, 1, true, nullptr,
-                        item.scheme == SchemeType::Wubi ? ConfiguredWubiDictionaryKind()
-                                                        : user_dictionary::DictionaryKind::Pinyin);
+                (void)user_dictionary::adjust_candidate_ranking(
+                    CommonUtils::get_ime_data_path() + "\\msime.db", user_dictionary::default_user_db_path(),
+                    context_key, FanyImeIpc::FirstVariantsOnly(Global::candidate_ui.items), entry_key, item.word,
+                    "pin", 1, 1, true, nullptr, user_dictionary::DictionaryKind::Pinyin);
             }
             else if (task.type == TaskType::UiDeleteCandidate)
             {
-                if (english_candidate)
-                    (void)user_dictionary::delete_english_candidate(CommonUtils::get_ime_data_path() + "\\english.db",
-                                                                    user_dictionary::default_user_db_path(), entry_key,
-                                                                    item.word);
-                else if (utf8::distance(item.word.begin(), item.word.end()) == 1)
-                {
+                if (utf8::distance(item.word.begin(), item.word.end()) == 1)
                     break;
-                }
-                else
-                {
-                    // Pinyin candidates carry both the typed code and, when
-                    // available, the canonical quanpin database key.  Delete
-                    // with the canonical key so a raw shuangpin sequence is
-                    // not mistaken for an equally valid quanpin spelling.
-                    const std::string delete_pinyin =
-                        item.canonical_pinyin.empty() ? item.pinyin : item.canonical_pinyin;
-                    if (g_inputSession->remove_candidate(delete_pinyin, item.word, item.scheme) ==
-                        IInputSession::kRemoveCandidateSucceeded)
-                        ForgetTraditionalVariantsOfDeletedCandidate(variant_choice_scope, item);
-                }
+                const std::string delete_pinyin =
+                    item.canonical_pinyin.empty() ? item.pinyin : item.canonical_pinyin;
+                if (g_inputSession->remove_candidate(delete_pinyin, item.word) ==
+                    IInputSession::kRemoveCandidateSucceeded)
+                    ForgetTraditionalVariantsOfDeletedCandidate(variant_choice_scope, item);
             }
             else if (task.type == TaskType::UiFixCandidatePosition)
             {
@@ -972,7 +851,6 @@ void WorkerThread()
         case TaskType::ReloadInputSession: {
             ClearState();
             Global::candidate_ui.page_size = GetConfiguredCandidatePageSize();
-            g_language_cycle_parked_session.reset();
             g_inputSession = CreateInputSessionFromConfig();
             Global::candidate_ui.set_items({});
             HideCandidatePages();
@@ -980,19 +858,13 @@ void WorkerThread()
         }
 
         case TaskType::EnsureInputSessionMatchesConfig: {
-            const SchemeType wanted = GetConfiguredActiveInputScheme();
             const bool has_session = g_inputSession != nullptr;
-            const bool configured_scheme_matches = has_session && g_inputSession->current_scheme_type() == wanted;
-            const bool session_is_japanese =
-                has_session && g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji;
-            if (FanyImeIpc::InputSessionMatchesConfig(configured_scheme_matches, g_r_mode_triggered,
-                                                      session_is_japanese))
-            {
+            const bool configured_scheme_matches =
+                has_session && g_inputSession->current_scheme_type() == SchemeType::Quanpin;
+            if (configured_scheme_matches)
                 break;
-            }
             ClearState();
             Global::candidate_ui.page_size = GetConfiguredCandidatePageSize();
-            g_language_cycle_parked_session.reset();
             g_inputSession = CreateInputSessionFromConfig();
             Global::candidate_ui.set_items({});
             HideCandidatePages();
@@ -1007,7 +879,6 @@ void WorkerThread()
             const std::string layout_signature = std::to_string(CandidateWindowFixedWidthActive()) + '|' +
                                                  std::to_string(GetConfiguredCandidateWindowFixedWidthRatio()) + '|' +
                                                  std::to_string(GetConfiguredCandidateFontSize()) + '|' +
-                                                 GetConfiguredCandidateEnglishFont() + '|' +
                                                  GetConfiguredCandidateFont() + '|' + GetConfiguredCandidateSkin();
             const bool fit_layout_changed = fit_layout_signature != layout_signature;
             fit_layout_signature = layout_signature;
@@ -1098,10 +969,8 @@ void WorkerThread()
             // 拼音整句，而且 PrepareCandidateList 在英文模式下会故意发出空页，直接跳过。
             // 五笔本身没有拼音整句，但开了拼音混输时同一个混合查询会把全拼词典的整句一并
             // 算出来（见 ImeSession::refresh_candidates 的混输分支），停手后同样要补这一次。
-            const SchemeType scheme = g_inputSession->current_scheme_type();
-            const bool pinyin_sentence_scheme = scheme == SchemeType::Quanpin || scheme == SchemeType::Shuangpin ||
-                                                (scheme == SchemeType::Wubi && GetConfiguredWubiMixedPinyin());
-            if (g_english_input_mode || !pinyin_sentence_scheme || !CanMergeAsyncCandidates() ||
+            const bool pinyin_sentence_scheme = g_inputSession->current_scheme_type() == SchemeType::Quanpin;
+            if (!pinyin_sentence_scheme || !CanMergeAsyncCandidates() ||
                 GlobalIme::composition.creating_word.active || Global::candidate_ui.items.empty())
             {
                 restore_effect_tier();
@@ -1202,74 +1071,6 @@ void EnqueueAiCandidate(const std::string &candidate, const std::string &identit
     pipe_queueCv.notify_one();
 }
 
-void EnqueueEnglishCandidates(std::vector<WordItem> candidates, const std::string &input, uint64_t generation)
-{
-    const AsyncRequestOrigin origin = FindEnglishRequestOrigin(input, generation);
-    if (origin.client_id == 0 || origin.activation_epoch == 0)
-    {
-        return;
-    }
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::ApplyEnglishCandidates;
-        task.english_candidates = std::move(candidates);
-        task.english_input = input;
-        task.english_generation = generation;
-        task.client_id = origin.client_id;
-        task.activation_epoch = origin.activation_epoch;
-        PushTaskLocked(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
-void EnqueueCandidatePhonetics(std::vector<EnglishIme::Phonetic> phonetics)
-{
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::ApplyCandidatePhonetics;
-        task.phonetics = std::move(phonetics);
-        PushTaskLocked(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
-void EnqueueCandidateTranslations(std::vector<EnglishIme::TranslationResult> results, uint64_t generation, bool merge)
-{
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::ApplyCandidateTranslations;
-        task.translation_results = std::move(results);
-        task.translation_generation = generation;
-        task.translation_merge = merge;
-        PushTaskLocked(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
-void EnqueueMixedCandidates(MixedCandidates::Result result, const std::string &input, uint64_t generation)
-{
-    const AsyncRequestOrigin origin = FindMixedRequestOrigin(input, generation);
-    if (origin.client_id == 0 || origin.activation_epoch == 0)
-    {
-        return;
-    }
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::ApplyMixedCandidates;
-        task.mixed_result = std::move(result);
-        task.mixed_input = input;
-        task.mixed_generation = generation;
-        task.client_id = origin.client_id;
-        task.activation_epoch = origin.activation_epoch;
-        PushTaskLocked(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
 void EnqueueStoreUserPhraseTask(const std::string &pinyin, const std::string &word, bool pinyin_is_canonical,
                                 bool permanent)
 {
@@ -1334,33 +1135,26 @@ SerialTaskRunner &DictionaryWriter()
 
 // The candidates are copied because the page moves on before the write runs. Called from the
 // worker thread only, which is also what serializes the replay guard.
-void EnqueueAdjustCandidateRankingTask(bool english, bool wubi, const std::string &context_key,
-                                       const std::string &entry_key, const std::string &word, uint64_t client_id,
-                                       uint64_t activation_epoch, const std::string &canonical_pinyin,
-                                       bool confirm_temporary_pinyin, bool allow_ranking_fallback,
+void EnqueueAdjustCandidateRankingTask(const std::string &context_key, const std::string &entry_key,
+                                       const std::string &word, uint64_t client_id, uint64_t activation_epoch,
+                                       const std::string &canonical_pinyin, bool confirm_temporary_pinyin,
+                                       bool allow_ranking_fallback,
                                        const std::vector<WordItem> *ranking_candidates)
 {
     static FanyImeIpc::SelectionRankingReplayGuard replay_guard;
-    const std::string replay_key =
-        std::string(english ? "e" : (wubi ? "w" : "p")) + '\x1f' + context_key + '\x1f' + entry_key + '\x1f' + word;
+    const std::string replay_key = "p\x1f" + context_key + "\x1f" + entry_key + "\x1f" + word;
     if (!replay_guard.should_apply(replay_key, client_id, activation_epoch, GetTickCount64()))
     {
         CAND_DIAG_LOGF(L"candidate-ranking-replay-skipped client={} epoch={}", client_id, activation_epoch);
         return;
     }
     const auto &frequency = GetConfiguredFrequencyAdjustment();
-    // 五笔有自己的调频方式（默认关闭）：盲打靠固定码序，选一次就挪位置会打乱记忆。码表版本在调用线程上取，
-    // 写线程里不再读配置。
-    const std::string mode = wubi ? frequency.wubi_mode : frequency.mode;
-    const user_dictionary::DictionaryKind kind =
-        wubi ? ConfiguredWubiDictionaryKind() : user_dictionary::DictionaryKind::Pinyin;
-    DictionaryWriter().Post([english, kind, context_key,
+    DictionaryWriter().Post([context_key,
                              candidates = FanyImeIpc::FirstVariantsOnly(
                                  ranking_candidates ? *ranking_candidates : Global::candidate_ui.items),
-                             entry_key, word, mode, canonical_pinyin, confirm_temporary_pinyin, allow_ranking_fallback,
-                             linear_step = frequency.linear_step, trigger_count = frequency.trigger_count] {
-        // 确认与调频在同一写线程里依序结算；临时词转正或过期刷新后，本次选择到此结束，
-        // 不再叠加排名计数。ReplayGuard 已在入队前同时管住这两种学习写入。
+                             entry_key, word, mode = frequency.mode, canonical_pinyin, confirm_temporary_pinyin,
+                             allow_ranking_fallback, linear_step = frequency.linear_step,
+                             trigger_count = frequency.trigger_count] {
         if (confirm_temporary_pinyin && user_dictionary::confirm_temporary_pinyin_word(
                                             CommonUtils::get_ime_data_path() + "\\msime.db",
                                             user_dictionary::default_user_db_path(), canonical_pinyin, word))
@@ -1368,23 +1162,15 @@ void EnqueueAdjustCandidateRankingTask(bool english, bool wubi, const std::strin
             EnqueueResetInputSessionCacheTask();
             return;
         }
-        if (english)
-        {
-            (void)user_dictionary::adjust_english_candidate_ranking(
-                CommonUtils::get_ime_data_path() + "\\english.db", user_dictionary::default_user_db_path(), context_key,
-                candidates, entry_key, word, mode, linear_step, trigger_count, false);
-            return;
-        }
         if (!allow_ranking_fallback)
             return;
         bool ranking_changed = false;
         (void)user_dictionary::adjust_candidate_ranking(
             CommonUtils::get_ime_data_path() + "\\msime.db", user_dictionary::default_user_db_path(), context_key,
-            candidates, entry_key, word, mode, linear_step, trigger_count, false, &ranking_changed, kind);
+            candidates, entry_key, word, mode, linear_step, trigger_count, false, &ranking_changed,
+            user_dictionary::DictionaryKind::Pinyin);
         if (ranking_changed)
-        {
             EnqueueResetInputSessionCacheTask();
-        }
     });
 }
 
@@ -1411,71 +1197,8 @@ void EnqueueBumpPinyinWeightTask(const std::string &key, const std::string &word
 }
 
 // 快捷短语每次都现查，不进引擎的候选缓存，写完不用清缓存。
-void EnqueueLearnQuickPhraseOrderTask(const std::string &code, const std::string &word, bool first_in_group,
-                                      int ordinary_rank, uint64_t client_id, uint64_t activation_epoch)
-{
-    static FanyImeIpc::SelectionRankingReplayGuard replay_guard;
-    const std::string replay_key = "q\x1f" + code + '\x1f' + (word.empty() ? std::to_string(ordinary_rank) : word);
-    if (code.empty() || !replay_guard.should_apply(replay_key, client_id, activation_epoch, GetTickCount64()))
-        return;
-    const auto &frequency = GetConfiguredFrequencyAdjustment();
-    const int max_slot = (std::max)(GetConfiguredCandidatePageSize() - 1, 0);
-    DictionaryWriter().Post([code, word, first_in_group, ordinary_rank, max_slot, mode = frequency.mode,
-                             linear_step = frequency.linear_step, trigger_count = frequency.trigger_count] {
-        if (word.empty())
-        {
-            (void)user_dictionary::learn_quick_phrase_bypass(user_dictionary::default_user_db_path(), code,
-                                                             ordinary_rank, mode, linear_step, trigger_count, max_slot);
-            return;
-        }
-        (void)user_dictionary::learn_quick_phrase_selection(CommonUtils::get_ime_data_path() + "\\msime.db",
-                                                            user_dictionary::default_user_db_path(), code, word,
-                                                            first_in_group, mode, linear_step, trigger_count);
-    });
-}
-
 // 英文槽位同样每次现查，写完不用清缓存。selected_index 为空表示选中的就是占槽位的英文。
-void EnqueueLearnEnglishSlotTask(const std::string &code, int english_index, std::optional<int> selected_index,
-                                 int max_slot, uint64_t client_id, uint64_t activation_epoch)
-{
-    static FanyImeIpc::SelectionRankingReplayGuard replay_guard;
-    const std::string replay_key = "s\x1f" + code + '\x1f' + std::to_string(english_index) + '\x1f' +
-                                   (selected_index ? std::to_string(*selected_index) : std::string("english"));
-    if (code.empty() || !replay_guard.should_apply(replay_key, client_id, activation_epoch, GetTickCount64()))
-        return;
-    const auto &frequency = GetConfiguredFrequencyAdjustment();
-    DictionaryWriter().Post([code, english_index, selected_index, max_slot, mode = frequency.mode,
-                             linear_step = frequency.linear_step, trigger_count = frequency.trigger_count] {
-        if (selected_index)
-        {
-            (void)user_dictionary::learn_english_slot_bypass(user_dictionary::default_user_db_path(), code,
-                                                             english_index, *selected_index, mode, linear_step,
-                                                             trigger_count, max_slot);
-            return;
-        }
-        (void)user_dictionary::learn_english_slot_selection(user_dictionary::default_user_db_path(), code,
-                                                            english_index, mode, linear_step, trigger_count);
-    });
-}
-
 // 日期时间格式的顺序同样每次现查，写完不用清缓存。
-void EnqueueLearnDateTimeOrderTask(const std::string &format_id, uint64_t client_id, uint64_t activation_epoch)
-{
-    static FanyImeIpc::SelectionRankingReplayGuard replay_guard;
-    const std::string keyword = DateTimeKeywordForFormat(format_id);
-    if (keyword.empty() ||
-        !replay_guard.should_apply("d\x1f" + format_id, client_id, activation_epoch, GetTickCount64()))
-        return;
-    const auto &frequency = GetConfiguredFrequencyAdjustment();
-    DictionaryWriter().Post([format_id, category = metasequoia::local_modes::date_time_category(keyword),
-                             default_ids = metasequoia::local_modes::date_time_format_ids(keyword),
-                             mode = frequency.mode, linear_step = frequency.linear_step,
-                             trigger_count = frequency.trigger_count] {
-        (void)user_dictionary::learn_date_time_selection(user_dictionary::default_user_db_path(), category, default_ids,
-                                                         format_id, mode, linear_step, trigger_count);
-    });
-}
-
 // 写法记录同样每次现查，写完不用清缓存。
 const FanyImeIpc::RememberedSpellingLookup &RememberedSpellingFromUserJournal()
 {
@@ -1549,16 +1272,6 @@ void ForgetTraditionalVariantsOfDeletedCandidate(const FanyImeIpc::VariantChoice
         return;
     if (!user_dictionary::forget_traditional_variants_of_word(user_dictionary::default_user_db_path(), *word))
         CAND_DIAG_LOGF(L"traditional variant choice forget failed (delete)");
-}
-
-void EnqueueLearnEnteredEnglishWordTask(const std::string &word)
-{
-    if (word.empty())
-        return;
-    DictionaryWriter().Post([word] {
-        (void)user_dictionary::learn_entered_english_word(CommonUtils::get_ime_data_path() + "\\english.db",
-                                                          user_dictionary::default_user_db_path(), word);
-    });
 }
 
 void ShutdownDictionaryWriter()
@@ -1855,21 +1568,6 @@ void EnqueueResetInputSessionCacheTask()
         std::lock_guard lock(queueMutex);
         Task task;
         task.type = TaskType::ResetInputSessionCache;
-        PushTaskLocked(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
-void EnqueueExitEnglishInputModeTask()
-{
-    if (!pipe_running)
-    {
-        return;
-    }
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::ExitEnglishInputMode;
         PushTaskLocked(std::move(task));
     }
     pipe_queueCv.notify_one();

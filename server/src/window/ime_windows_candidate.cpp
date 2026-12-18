@@ -615,20 +615,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         }
         if (wParam == TIMER_ID_CONFIG_SYNC)
         {
-            const SchemeType previous_input_scheme = GetConfiguredActiveInputScheme();
-            const bool previous_trilingual_cycle = GetConfiguredTrilingualCycleEnabled();
-            const std::string previous_shuangpin_schema = GetConfiguredShuangpinSchema();
             const std::string previous_character_set = GetConfiguredCharacterSet();
-            // 译文与音标的显示方式（中文候选、英文候选各一套）：变了就重组当前页。
-            const auto translation_display = [] {
-                return std::string{GetConfiguredCandidateTranslationShowPos() ? '1' : '0',
-                                   GetConfiguredCandidateTranslationSingleSense() ? '1' : '0',
-                                   GetConfiguredEnglishCandidateTranslationShowPos() ? '1' : '0',
-                                   GetConfiguredEnglishCandidateTranslationSingleSense() ? '1' : '0',
-                                   GetConfiguredCandidateTranslationPhonetics() ? '1' : '0',
-                                   GetConfiguredEnglishCandidatePhonetics() ? '1' : '0'};
-            };
-            const std::string previous_translation_display = translation_display();
             const std::string previous_layout = GetConfiguredCandidateWindowLayout();
             const std::string previous_candidate_skin = GetConfiguredCandidateSkin();
             const bool previous_fit_content = GetConfiguredCandidateWindowFitContent();
@@ -659,28 +646,16 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const bool previous_tsf_diagnostic_log = GetConfiguredTsfDiagnosticLogEnabled();
             const bool previous_statistics_enabled = GetConfiguredStatisticsEnabled();
             const bool previous_ai_assistant_enabled = GetConfiguredAiAssistant().enabled;
-            const std::wstring previous_mid_sentence_helpcode = FormatMidSentenceHelpcodeWorkerPayload();
-            const std::wstring previous_mid_sentence_helpcode_semicolon =
-                FormatMidSentenceHelpcodeSemicolonWorkerPayload();
-            const std::wstring previous_direct_helpcode = FormatDirectHelpcodeWorkerPayload();
-            const std::wstring previous_direct_helpcode_end_trigger = FormatDirectHelpcodeEndTriggerWorkerPayload();
-            const std::wstring previous_paging_helpcode = FormatPagingHelpcodeWorkerPayload();
-            const std::wstring previous_v_mode = FormatVModeWorkerPayload();
-            const std::wstring previous_mid_sentence_helpcode_uppercase =
-                FormatMidSentenceHelpcodeUppercaseWorkerPayload();
-            const std::wstring previous_end_helpcode_triggers = FormatEndHelpcodeTriggersWorkerPayload();
             const std::wstring previous_paging_worker_payload = FormatPagingCommaPeriodWorkerPayload();
             const std::string previous_theme_mode = GetConfiguredThemeMode();
             const std::string previous_theme_cand = GetConfiguredThemeCand();
             const std::string previous_theme_ftb = GetConfiguredThemeFtb();
             const std::string previous_theme_menu = GetConfiguredThemeMenu();
             const std::string previous_font = GetConfiguredCandidateFont();
-            const std::string previous_english_font = GetConfiguredCandidateEnglishFont();
             const std::string previous_default_font = GetConfiguredCandidateDefaultFont();
             const int previous_font_size = GetConfiguredCandidateFontSize();
             const int previous_preedit_font_size = GetConfiguredCandidateWindowPreeditFontSize();
             const std::string previous_cand_text_color = GetConfiguredCandidateTextColor();
-            const auto previous_temporary_japanese_policy = FanyNamedPipe::TemporaryJapanesePolicy();
             const VoiceInputConfig previous_voice_input = GetConfiguredVoiceInput();
             if (ReloadImeConfigIfChanged())
             {
@@ -689,24 +664,11 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                     GetConfiguredCharacterSet() == "traditional")
                     ChineseConverter::PreloadInBackground();
                 FanyNamedPipe::EnqueueApplyCandidatePageSizeTask();
-                // ApplyConfiguredInputScheme broadcasts the policy with the rest of the mode state.
-                if (previous_input_scheme != GetConfiguredActiveInputScheme())
-                    ApplyConfiguredInputScheme();
-                else if (previous_shuangpin_schema != GetConfiguredShuangpinSchema())
-                    ApplyConfiguredShuangpinSchema();
-                if (previous_input_scheme == GetConfiguredActiveInputScheme() &&
-                    previous_temporary_japanese_policy != FanyNamedPipe::TemporaryJapanesePolicy())
-                    BroadcastToTsfWorkerThreadViaNamedpipe(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged,
-                                                           FanyNamedPipe::TemporaryJapanesePolicyPayload());
-                if (previous_input_scheme == GetConfiguredActiveInputScheme() &&
-                    previous_trilingual_cycle != GetConfiguredTrilingualCycleEnabled())
-                    BroadcastTrilingualCycleState();
                 if (previous_character_set != GetConfiguredCharacterSet())
                 {
                     UpdateFtbCharacterSetState();
                 }
-                if (previous_character_set != GetConfiguredCharacterSet() ||
-                    previous_translation_display != translation_display())
+                if (previous_character_set != GetConfiguredCharacterSet())
                 {
                     FanyNamedPipe::EnqueueRefreshCandidatePageTask();
                 }
@@ -857,53 +819,6 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                     BroadcastToTsfWorkerThreadViaNamedpipe(
                         Global::DataFromServerMsgTypeToTsfWorkerThread::AiContextUploadChanged,
                         GetConfiguredAiAssistant().enabled ? L"1" : L"0");
-                }
-                if (previous_mid_sentence_helpcode != FormatMidSentenceHelpcodeWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeChanged,
-                        FormatMidSentenceHelpcodeWorkerPayload());
-                }
-                if (previous_mid_sentence_helpcode_semicolon != FormatMidSentenceHelpcodeSemicolonWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeSemicolonChanged,
-                        FormatMidSentenceHelpcodeSemicolonWorkerPayload());
-                }
-                if (previous_direct_helpcode != FormatDirectHelpcodeWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::DirectHelpcodeChanged,
-                        FormatDirectHelpcodeWorkerPayload());
-                }
-                if (previous_direct_helpcode_end_trigger != FormatDirectHelpcodeEndTriggerWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::DirectHelpcodeEndTriggerChanged,
-                        FormatDirectHelpcodeEndTriggerWorkerPayload());
-                }
-                if (previous_paging_helpcode != FormatPagingHelpcodeWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::PagingHelpcodeKeysChanged,
-                        FormatPagingHelpcodeWorkerPayload());
-                }
-                if (previous_v_mode != FormatVModeWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::VModeChanged,
-                                                           FormatVModeWorkerPayload());
-                }
-                if (previous_mid_sentence_helpcode_uppercase != FormatMidSentenceHelpcodeUppercaseWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeUppercaseChanged,
-                        FormatMidSentenceHelpcodeUppercaseWorkerPayload());
-                }
-                if (previous_end_helpcode_triggers != FormatEndHelpcodeTriggersWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::EndHelpcodeTriggersChanged,
-                        FormatEndHelpcodeTriggersWorkerPayload());
                 }
                 const VoiceInputConfig &voice_input = GetConfiguredVoiceInput();
                 if (previous_voice_input.enabled != voice_input.enabled ||

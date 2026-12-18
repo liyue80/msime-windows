@@ -19,9 +19,6 @@ enum class TaskType
     DoubleSingleByteSwitch,
     ApplyCloudCandidate,
     ApplyAiCandidate,
-    ApplyEnglishCandidates,
-    ApplyCandidateTranslations,
-    ApplyMixedCandidates,
     StoreUserPhrase,
     ClientActivated,
     ClientDeactivated,
@@ -43,14 +40,11 @@ enum class TaskType
     ApplyCandidatePageSize,
     RefreshCandidatePage,
     ResetInputSessionCache,
-    ExitEnglishInputMode,
     ToolbarLanguageToggle,
     ApplyRescoredOrder,
     RefreshWithEnrichment,
     // 横排固定宽度：候选窗量出当前页一行只放得下几个，回报给工作线程重新划页。
     UiCandidatePageFitted,
-    // 候选旁的音标（english.db）查完了。
-    ApplyCandidatePhonetics,
 };
 
 // The worker keeps FIFO order within each class.

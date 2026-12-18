@@ -1,6 +1,5 @@
 #include "engine/contracts/webview/validator.h"
 #include "config/ime_config.h"
-#include "engine/contracts/paging_helpcode.h"
 #include "engine/core/data_path.h"
 #include "global/globals.h"
 #include "resource/resource.h"
@@ -261,24 +260,7 @@ void ResetTitlebarHoverAfterVisibilityChange()
     }
 }
 
-static nlohmann::json CustomHelpcodeSchemasJson()
-{
-    nlohmann::json schemas = nlohmann::json::array();
-    for (const auto &schema : GetCustomHelpcodeSchemas())
-        schemas.push_back({{"id", schema.schema}, {"name", schema.name}, {"name_en", schema.name_en}});
-    return schemas;
-}
 
-static nlohmann::json CustomShuangpinSchemasJson()
-{
-    nlohmann::json schemas = nlohmann::json::array();
-    for (const auto &schema : GetCustomShuangpinSchemas())
-    {
-        schemas.push_back(
-            {{"id", schema.schema}, {"name", schema.name}, {"name_en", schema.name_en}, {"error", schema.error}});
-    }
-    return schemas;
-}
 
 // The provider registry as sent to the settings page: one entry per user-defined service. Built-in
 // ids stay config.toml-authoritative, so their endpoint/model come from the parsed config rather
@@ -361,12 +343,6 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
 
     const VoiceInputConfig &voice = GetConfiguredVoiceInput();
     const AiAssistantConfig &ai = GetConfiguredAiAssistant();
-    const TencentTmtConfig &tencent_tmt = GetConfiguredTencentTmt();
-    const CustomTranslationConfig &custom_translation = GetConfiguredCustomTranslation();
-    const AliyunMtConfig &aliyun_mt = GetConfiguredAliyunMt();
-    const NiuTransConfig &niutrans = GetConfiguredNiuTrans();
-    const BilibiliTranslateConfig &bilibili_translate = GetConfiguredBilibiliTranslate();
-    const auto translation = GetConfiguredTranslation();
     const NetworkProxyConfig network_proxy = GetConfiguredNetworkProxy();
     const SyncConfig sync = GetConfiguredSync();
     const FrequencyAdjustmentConfig &frequency = GetConfiguredFrequencyAdjustment();
@@ -421,22 +397,10 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
         {"type", "configSnapshot"},
         {"data",
          {{"input",
-           {{"mode", GetConfiguredInputMode()},
-            {"schema", GetConfiguredInputSchemeName()},
-            {"japanese_schema", GetConfiguredJapaneseSchema()},
             {"character_set", GetConfiguredCharacterSet()},
             {"default_ime_mode", GetConfiguredDefaultImeMode()},
             {"ime_mode_scope", GetConfiguredImeModeScope()},
-            {"shuangpin_schema", GetConfiguredShuangpinSchema()},
-            {"wubi_schema", GetConfiguredWubiSchema()},
-            {"wubi_mixed_pinyin", GetConfiguredWubiMixedPinyin()},
-            {"wubi_code_hint", GetConfiguredWubiCodeHint()},
             {"escape_keeps_selected_word", GetConfiguredEscapeKeepsSelectedWord()},
-            {"enter_learns_english_word", GetConfiguredEnterLearnsEnglishWord()},
-            {"english_commit_with_space", GetConfiguredEnglishCommitWithSpace()},
-            {"wubi_z_mode", GetConfiguredWubiZMode()},
-            {"wubi_four_code_auto_commit", GetConfiguredWubiFourCodeAutoCommit()},
-            {"wubi_fifth_code_top_commit", GetConfiguredWubiFifthCodeTopCommit()},
             {"word_to_character", GetConfiguredWordToCharacterEnabled()},
             {"word_to_character_keys", GetConfiguredWordToCharacterKeys()},
             {"smart_punctuation", GetConfiguredSmartPunctuationEnabled()},
@@ -472,27 +436,12 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"floating_toolbar_punctuation", toolbar.punctuation},
             {"floating_toolbar_character_set", toolbar.character_set},
             {"floating_toolbar_emoji", toolbar.emoji},
-            {"floating_toolbar_screen_keyboard", toolbar.screen_keyboard},
             {"floating_toolbar_settings", toolbar.settings},
             {"floating_toolbar_scale", GetConfiguredFloatingToolbarScale()},
             {"floating_toolbar_font_size", GetConfiguredFloatingToolbarFontSize()},
             {"floating_toolbar_auto_hide", GetConfiguredFloatingToolbarAutoHide()},
             {"floating_toolbar_auto_hide_delay", GetConfiguredFloatingToolbarAutoHideDelay()},
             {"floating_toolbar_shadow", GetConfiguredFloatingToolbarShadow()},
-            {"cn_en_mixed_input", GetConfiguredEnglishCandidatesEnabled()},
-            {"candidate_translations", GetConfiguredCandidateTranslationsEnabled()},
-            {"english_candidate_translations", GetConfiguredEnglishCandidateTranslationsEnabled()},
-            {"candidate_translation_show_pos", GetConfiguredCandidateTranslationShowPos()},
-            {"candidate_translation_single_sense", GetConfiguredCandidateTranslationSingleSense()},
-            {"english_candidate_translation_show_pos", GetConfiguredEnglishCandidateTranslationShowPos()},
-            {"english_candidate_translation_single_sense", GetConfiguredEnglishCandidateTranslationSingleSense()},
-            {"candidate_translation_phonetics", GetConfiguredCandidateTranslationPhonetics()},
-            {"english_candidate_phonetics", GetConfiguredEnglishCandidatePhonetics()},
-            {"cn_en_mixed_input_min_chars", GetConfiguredEnglishMixedInputMinChars()},
-            {"cn_en_mixed_input_first_page_count", GetConfiguredEnglishMixedInputFirstPageCount()},
-            {"emoji_mixed_input", GetConfiguredEmojiMixedInputEnabled()},
-            {"kaomoji_mixed_input", GetConfiguredKaomojiMixedInputEnabled()},
-            {"symbol_mixed_input", GetConfiguredSymbolMixedInputEnabled()},
             {"cloud_candidates", GetConfiguredCloudCandidatesEnabled()},
             {"paging_minus_equal", GetConfiguredPagingMinusEqualEnabled()},
             {"paging_comma_period", GetConfiguredPagingCommaPeriodEnabled()},
@@ -559,34 +508,10 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"toggle_character_set_ctrl_shift_f", GetConfiguredCharacterSetShortcutEnabled()},
             {"commit_pinyin_shift_enter", GetConfiguredPinyinCommitShortcutEnabled()},
             {"input_state_shortcuts", BuildInputStateShortcutMetadata()},
-            {"trilingual_cycle", GetConfiguredTrilingualCycleEnabled()}}},
           {"frequency_adjustment",
            {{"mode", frequency.mode},
-            {"wubi_mode", frequency.wubi_mode},
             {"trigger_count", frequency.trigger_count},
             {"linear_step", frequency.linear_step}}},
-          {"utility",
-           {{"radical_mode", GetConfiguredRadicalModeEnabled()},
-            {"quick_phrase", GetConfiguredQuickPhraseEnabled()},
-            {"quick_phrase_candidates", GetConfiguredQuickPhraseCandidatesEnabled()},
-            {"quick_phrase_frequency", GetConfiguredQuickPhraseFrequencyEnabled()},
-            {"mixed_candidates", GetConfiguredMixedCandidatesEnabled()},
-            {"date_time_candidates", GetConfiguredDateTimeCandidatesEnabled()},
-            {"date_time_menu", GetConfiguredDateTimeMenuEnabled()},
-            {"date_time_mode", GetConfiguredDateTimeModeEnabled()},
-            {"emoji_mode", GetConfiguredEmojiModeEnabled()},
-            {"kaomoji_mode", GetConfiguredKaomojiModeEnabled()},
-            {"symbol_mode", GetConfiguredSymbolModeEnabled()},
-            {"jianpin_mode", GetConfiguredJianpinModeEnabled()},
-            {"y_mode", GetConfiguredYModeEnabled()},
-            {"r_mode", GetConfiguredRModeEnabled()},
-            {"v_mode", GetConfiguredVModeEnabled()},
-            {"clipboard_history", GetConfiguredClipboardHistoryEnabled()}}},
-          {"language_bar",
-           {{"enabled", GetConfiguredLanguageBarEnabled()},
-            {"show_ime_mode", GetConfiguredLanguageBarShowImeMode()},
-            {"show_double_single_byte", GetConfiguredLanguageBarShowDoubleSingleByte()},
-            {"show_punctuation", GetConfiguredLanguageBarShowPunctuation()}}},
           {"dr_dict",
            {{"enabled", GetConfiguredDrDictEnabled()},
             {"lookup_candidate_ctrl_shift_enter", GetConfiguredDrDictLookupCandidateHotkeySwitch()},
@@ -595,7 +520,6 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
           {"appearance",
            {{"settings_window_linger", GetConfiguredSettingsWindowLinger()},
             {"settings_launch_animation", GetConfiguredSettingsLaunchAnimation()},
-            {"auto_download_update", GetConfiguredAutoDownloadUpdate()},
             {"candidate_window_layout", GetConfiguredCandidateWindowLayout()},
             {"candidate_window_follow_cursor", GetConfiguredCandidateWindowFollowCursor()},
             {"candidate_window_fit_content", GetConfiguredCandidateWindowFitContent()},
@@ -605,28 +529,22 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"candidate_window_fixed_height", GetConfiguredCandidateWindowFixedHeight()},
             {"candidate_skin", GetConfiguredCandidateSkin()},
             {"candidate_window_preedit_style", GetConfiguredCandidateWindowPreeditStyle()},
-            {"candidate_window_preedit_shuangpin_quanpin", GetConfiguredCandidateWindowPreeditShuangpinQuanpin()},
             {"candidate_fixed_badge", GetConfiguredCandidateFixedBadge()},
             {"candidate_fixed_badge_style", GetConfiguredCandidateFixedBadgeStyle()},
             {"candidate_ai_badge_style", GetConfiguredCandidateAiBadgeStyle()},
             {"tsf_preedit_style", GetConfiguredTsfPreeditStyle()},
-            {"tsf_preedit_shuangpin_quanpin", GetConfiguredTsfPreeditShuangpinQuanpin()},
             {"theme_mode", GetConfiguredThemeMode()},
             {"theme_settings", GetConfiguredThemeSettings()},
             {"theme_cand", GetConfiguredThemeCand()},
             {"theme_ftb", GetConfiguredThemeFtb()},
             {"theme_menu", GetConfiguredThemeMenu()},
             {"theme_emoji", GetConfiguredThemeEmoji()},
-            {"theme_screen_keyboard", GetConfiguredThemeScreenKeyboard()},
-            {"theme_handwriting", GetConfiguredThemeHandwriting()},
             {"theme_voice", GetConfiguredThemeVoice()},
             {"page_size", GetConfiguredCandidatePageSize()},
             {"font", GetConfiguredCandidateFont()},
             {"font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateFont())},
             {"fallback_fonts", GetConfiguredCandidateFallbackFonts()},
             {"fallback_font_css_families", GetConfiguredCandidateFallbackFontFamilies()},
-            {"english_font", GetConfiguredCandidateEnglishFont()},
-            {"english_font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateEnglishFont())},
             {"default_font", GetConfiguredCandidateDefaultFont()},
             {"default_font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateDefaultFont())},
             {"font_size", GetConfiguredCandidateFontSize()},
@@ -724,23 +642,6 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"prompt_custom_1", ai.prompt_custom_1},
             {"prompt_custom_2", ai.prompt_custom_2},
             {"prompt_custom_3", ai.prompt_custom_3}}},
-          {"tencent_tmt",
-           {{"secret_id", tencent_tmt.secret_id},
-            {"secret_key", tencent_tmt.secret_key},
-            {"region", tencent_tmt.region},
-            {"target_language", tencent_tmt.target_language}}},
-          {"aliyun_mt", {{"enabled", aliyun_mt.enabled}, {"secret_id", aliyun_mt.secret_id},
-                         {"secret_key", aliyun_mt.secret_key}}},
-          {"custom_translation",
-           {{"enabled", custom_translation.enabled},
-            {"endpoint", custom_translation.endpoint},
-            {"api_key", custom_translation.api_key}}},
-          {"niutrans", {{"enabled", niutrans.enabled}, {"app_id", niutrans.app_id}, {"apikey", niutrans.apikey}}},
-          {"bilibili_translate", {{"model", bilibili_translate.model}}},
-          {"translation",
-           {{"provider", translation->provider},
-            {"english_provider", translation->english_provider},
-            {"english_target_language", translation->english_target_language}}},
           {"network", {{"proxy_mode", network_proxy.mode}, {"proxy_server", network_proxy.server}}},
           {"sync",
            {{"enabled", sync.enabled},
@@ -758,30 +659,6 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"s3_prefix", sync.s3_prefix},
             {"s3_access_key", sync.s3_access_key},
             {"s3_secret_key", sync.s3_secret_key}}},
-          {"helpcode",
-           {{"shuangpin_helpcode", GetConfiguredShuangpinHelpcodeEnabled()},
-            {"shuangpin_helpcode_direct", GetConfiguredShuangpinHelpcodeDirect()},
-            {"shuangpin_helpcode_trigger_backtick", GetConfiguredShuangpinHelpcodeTriggerBacktick()},
-            {"shuangpin_helpcode_trigger_semicolon", GetConfiguredShuangpinHelpcodeTriggerSemicolon()},
-            {"shuangpin_helpcode_trigger_uppercase", GetConfiguredShuangpinHelpcodeTriggerUppercase()},
-            {"shuangpin_mid_sentence_helpcode", GetConfiguredShuangpinMidSentenceHelpcodeEnabled()},
-            {"shuangpin_mid_sentence_helpcode_backtick", GetConfiguredShuangpinMidSentenceHelpcodeBacktick()},
-            {"shuangpin_mid_sentence_helpcode_semicolon", GetConfiguredShuangpinMidSentenceHelpcodeSemicolon()},
-            {"shuangpin_mid_sentence_helpcode_uppercase", GetConfiguredShuangpinMidSentenceHelpcodeUppercase()},
-            {"shuangpin_direct_helpcode", GetConfiguredShuangpinDirectHelpcodeEnabled()},
-            {"shuangpin_direct_helpcode_slash", GetConfiguredShuangpinDirectHelpcodeSlash()},
-            {"shuangpin_direct_helpcode_uppercase", GetConfiguredShuangpinDirectHelpcodeUppercase()},
-            {"shuangpin_direct_helpcode_end_trigger", GetConfiguredShuangpinDirectHelpcodeEndTrigger()},
-            {"shuangpin_helpcode_schema", GetConfiguredShuangpinHelpcodeSchema()},
-            {"quanpin_helpcode", GetConfiguredQuanpinHelpcodeEnabled()},
-            {"quanpin_helpcode_schema", GetConfiguredQuanpinHelpcodeSchema()},
-            {"paging_helpcode_minus_equal", GetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kMinusEqual)},
-            {"paging_helpcode_comma_period", GetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kCommaPeriod)},
-            {"paging_helpcode_brackets", GetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kBrackets)},
-            {"paging_helpcode_tab", GetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kTab)},
-            {"paging_helpcode_page_up_down", GetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kPageUpDown)},
-            {"show_sp_helpcode_in_candidate_window", GetConfiguredShowShuangpinHelpcodeInCandidateWindow()},
-            {"show_qp_helpcode_in_candidate_window", GetConfiguredShowQuanpinHelpcodeInCandidateWindow()}}},
           {"quanpin",
            {{"autocorrect_transposition", GetConfiguredQuanpinAutocorrectTransposition()},
             {"autocorrect_neighbor", GetConfiguredQuanpinAutocorrectNeighbor()},
@@ -789,12 +666,8 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"autocorrect_insertion", GetConfiguredQuanpinAutocorrectInsertion()},
             {"autocorrect_marker", GetConfiguredQuanpinAutocorrectMarker()}}},
           {"statistics",
-           {{"enabled", GetConfiguredStatisticsEnabled()}, {"retention", GetConfiguredStatisticsRetention()}}}}}};
+           {{"enabled", GetConfiguredStatisticsEnabled()}, {"retention", GetConfiguredStatisticsRetention()}}}}}}};
     payload["data"]["voice_input"]["polish_presets"] = std::move(polish_presets);
-    payload["data"]["helpcode"]["custom_schemas"] = CustomHelpcodeSchemasJson();
-    payload["data"]["helpcode"]["custom_directory"] = GetCustomHelpcodeDirectory();
-    payload["data"]["input"]["custom_shuangpin_schemas"] = CustomShuangpinSchemasJson();
-    payload["data"]["input"]["custom_shuangpin_directory"] = GetCustomShuangpinDirectory();
     payload["protocolVersion"] = metasequoia::webview::Version;
     const std::string serialized = payload.dump();
     if (!metasequoia::webview::Validate(json::parse(serialized), "server"))
@@ -839,38 +712,14 @@ void PostConfig(bool refresh_skin_catalog = false)
 bool ApplyConfigUpdate(const json::object &data)
 {
     const std::string path = json::value_to<std::string>(data.at("path"));
-    if (path == "input.mode")
-        return SetConfiguredInputMode(json::value_to<std::string>(data.at("value")));
-    if (path == "input.schema")
-        return SetConfiguredInputScheme(json::value_to<std::string>(data.at("value")));
-    if (path == "input.japanese_schema")
-        return SetConfiguredJapaneseSchema(json::value_to<std::string>(data.at("value")));
     if (path == "input.character_set")
         return SetConfiguredCharacterSet(json::value_to<std::string>(data.at("value")));
     if (path == "input.default_ime_mode")
         return SetConfiguredDefaultImeMode(json::value_to<std::string>(data.at("value")));
     if (path == "input.ime_mode_scope")
         return SetConfiguredImeModeScope(json::value_to<std::string>(data.at("value")));
-    if (path == "input.shuangpin_schema")
-        return SetConfiguredShuangpinSchema(json::value_to<std::string>(data.at("value")));
-    if (path == "input.wubi_schema")
-        return SetConfiguredWubiSchema(json::value_to<std::string>(data.at("value")));
-    if (path == "input.wubi_mixed_pinyin")
-        return SetConfiguredWubiMixedPinyin(json::value_to<bool>(data.at("value")));
-    if (path == "input.wubi_code_hint")
-        return SetConfiguredWubiCodeHint(json::value_to<bool>(data.at("value")));
     if (path == "input.escape_keeps_selected_word")
         return SetConfiguredEscapeKeepsSelectedWord(json::value_to<bool>(data.at("value")));
-    if (path == "input.enter_learns_english_word")
-        return SetConfiguredEnterLearnsEnglishWord(json::value_to<bool>(data.at("value")));
-    if (path == "input.english_commit_with_space")
-        return SetConfiguredEnglishCommitWithSpace(json::value_to<bool>(data.at("value")));
-    if (path == "input.wubi_z_mode")
-        return SetConfiguredWubiZMode(json::value_to<std::string>(data.at("value")));
-    if (path == "input.wubi_four_code_auto_commit")
-        return SetConfiguredWubiFourCodeAutoCommit(json::value_to<bool>(data.at("value")));
-    if (path == "input.wubi_fifth_code_top_commit")
-        return SetConfiguredWubiFifthCodeTopCommit(json::value_to<bool>(data.at("value")));
     if (path == "input.word_to_character")
         return SetConfiguredWordToCharacterEnabled(json::value_to<bool>(data.at("value")));
     if (path == "input.word_to_character_keys")
@@ -903,14 +752,10 @@ bool ApplyConfigUpdate(const json::object &data)
                                             json::value_to<bool>(data.at("value")));
     if (path == "appearance.tsf_preedit_style")
         return SetConfiguredTsfPreeditStyle(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.tsf_preedit_shuangpin_quanpin")
-        return SetConfiguredTsfPreeditShuangpinQuanpin(json::value_to<bool>(data.at("value")));
     if (path == "appearance.settings_window_linger")
         return SetConfiguredSettingsWindowLinger(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.settings_launch_animation")
         return SetConfiguredSettingsLaunchAnimation(json::value_to<bool>(data.at("value")));
-    if (path == "appearance.auto_download_update")
-        return SetConfiguredAutoDownloadUpdate(json::value_to<bool>(data.at("value")));
     if (path == "appearance.candidate_window_layout")
         return SetConfiguredCandidateWindowLayout(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.candidate_window_follow_cursor")
@@ -933,8 +778,6 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredCandidateSkin(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.candidate_window_preedit_style")
         return SetConfiguredCandidateWindowPreeditStyle(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.candidate_window_preedit_shuangpin_quanpin")
-        return SetConfiguredCandidateWindowPreeditShuangpinQuanpin(json::value_to<bool>(data.at("value")));
     if (path == "appearance.candidate_fixed_badge")
         return SetConfiguredCandidateFixedBadge(json::value_to<bool>(data.at("value")));
     if (path == "appearance.candidate_fixed_badge_style")
@@ -948,8 +791,6 @@ bool ApplyConfigUpdate(const json::object &data)
     if (path == "appearance.fallback_fonts")
         return SetConfiguredCandidateFallbackFonts(
             json::value_to<std::vector<std::string>>(json::parse(json::value_to<std::string>(data.at("value")))));
-    if (path == "appearance.english_font")
-        return SetConfiguredCandidateEnglishFont(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.font_size")
         return SetConfiguredCandidateFontSize(static_cast<int>(data.at("value").as_int64()));
     if (path == "appearance.candidate_window_preedit_font_size")
@@ -968,10 +809,6 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredThemeMenu(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.theme_emoji")
         return SetConfiguredThemeEmoji(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.theme_screen_keyboard")
-        return SetConfiguredThemeScreenKeyboard(json::value_to<std::string>(data.at("value")));
-    if (path == "appearance.theme_handwriting")
-        return SetConfiguredThemeHandwriting(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.theme_voice")
         return SetConfiguredThemeVoice(json::value_to<std::string>(data.at("value")));
     if (path == "general.floating_toolbar")
@@ -1009,34 +846,6 @@ bool ApplyConfigUpdate(const json::object &data)
     if (path.rfind(toolbar_prefix, 0) == 0)
         return SetConfiguredFloatingToolbarItemEnabled(path.substr(toolbar_prefix.size()),
                                                        json::value_to<bool>(data.at("value")));
-    if (path == "general.cn_en_mixed_input")
-        return SetConfiguredEnglishCandidatesEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "general.candidate_translations")
-        return SetConfiguredCandidateTranslationsEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "general.english_candidate_translations")
-        return SetConfiguredEnglishCandidateTranslationsEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "general.candidate_translation_show_pos")
-        return SetConfiguredCandidateTranslationShowPos(json::value_to<bool>(data.at("value")));
-    if (path == "general.candidate_translation_single_sense")
-        return SetConfiguredCandidateTranslationSingleSense(json::value_to<bool>(data.at("value")));
-    if (path == "general.english_candidate_translation_show_pos")
-        return SetConfiguredEnglishCandidateTranslationShowPos(json::value_to<bool>(data.at("value")));
-    if (path == "general.english_candidate_translation_single_sense")
-        return SetConfiguredEnglishCandidateTranslationSingleSense(json::value_to<bool>(data.at("value")));
-    if (path == "general.candidate_translation_phonetics")
-        return SetConfiguredCandidateTranslationPhonetics(json::value_to<bool>(data.at("value")));
-    if (path == "general.english_candidate_phonetics")
-        return SetConfiguredEnglishCandidatePhonetics(json::value_to<bool>(data.at("value")));
-    if (path == "general.cn_en_mixed_input_min_chars")
-        return SetConfiguredEnglishMixedInputMinChars(static_cast<int>(data.at("value").as_int64()));
-    if (path == "general.cn_en_mixed_input_first_page_count")
-        return SetConfiguredEnglishMixedInputFirstPageCount(static_cast<int>(data.at("value").as_int64()));
-    if (path == "general.emoji_mixed_input")
-        return SetConfiguredEmojiMixedInputEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "general.kaomoji_mixed_input")
-        return SetConfiguredKaomojiMixedInputEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "general.symbol_mixed_input")
-        return SetConfiguredSymbolMixedInputEnabled(json::value_to<bool>(data.at("value")));
     if (path == "general.cloud_candidates")
         return SetConfiguredCloudCandidatesEnabled(json::value_to<bool>(data.at("value")));
     if (path == "association.sentence_wordlattice")
@@ -1059,46 +868,6 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredAssocSentenceCollocationEnabled(json::value_to<bool>(data.at("value")));
     if (path == "association.sentence_collocation_model")
         return SetConfiguredAssocSentenceCollocationModel(json::value_to<std::string>(data.at("value")));
-    if (path == "utility.radical_mode")
-        return SetConfiguredRadicalModeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.quick_phrase")
-        return SetConfiguredQuickPhraseEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.quick_phrase_candidates")
-        return SetConfiguredQuickPhraseCandidatesEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.quick_phrase_frequency")
-        return SetConfiguredQuickPhraseFrequencyEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.mixed_candidates")
-        return SetConfiguredMixedCandidatesEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.date_time_candidates")
-        return SetConfiguredDateTimeCandidatesEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.date_time_menu")
-        return SetConfiguredDateTimeMenuEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.date_time_mode")
-        return SetConfiguredDateTimeModeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.emoji_mode")
-        return SetConfiguredEmojiModeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.kaomoji_mode")
-        return SetConfiguredKaomojiModeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.symbol_mode")
-        return SetConfiguredSymbolModeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.jianpin_mode")
-        return SetConfiguredJianpinModeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.y_mode")
-        return SetConfiguredYModeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.r_mode")
-        return SetConfiguredRModeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.v_mode")
-        return SetConfiguredVModeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.clipboard_history")
-        return SetConfiguredClipboardHistoryEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "language_bar.enabled")
-        return SetConfiguredLanguageBarEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "language_bar.show_ime_mode")
-        return SetConfiguredLanguageBarShowImeMode(json::value_to<bool>(data.at("value")));
-    if (path == "language_bar.show_double_single_byte")
-        return SetConfiguredLanguageBarShowDoubleSingleByte(json::value_to<bool>(data.at("value")));
-    if (path == "language_bar.show_punctuation")
-        return SetConfiguredLanguageBarShowPunctuation(json::value_to<bool>(data.at("value")));
     if (path == "dr_dict.enabled")
         return SetConfiguredDrDictEnabled(json::value_to<bool>(data.at("value")));
     if (path == "dr_dict.lookup_candidate_ctrl_shift_enter")
@@ -1133,8 +902,6 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredCharacterSetShortcutEnabled(json::value_to<bool>(data.at("value")));
     if (path == "keybindings.commit_pinyin_shift_enter")
         return SetConfiguredPinyinCommitShortcutEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "keybindings.trilingual_cycle")
-        return SetConfiguredTrilingualCycleEnabled(json::value_to<bool>(data.at("value")));
     if (const std::size_t index = InputStateShortcutIndex(path); index < FanyImeInputStateShortcuts::Definitions.size())
         return data.at("value").is_string() &&
                SetConfiguredInputStateShortcut(index, json::value_to<std::string>(data.at("value")));
@@ -1184,51 +951,6 @@ bool ApplyConfigUpdate(const json::object &data)
             return SetConfiguredAiAssistantInt(key, static_cast<int>(value.as_int64()));
         return false;
     }
-    if (path.rfind("tencent_tmt.", 0) == 0)
-    {
-        const json::value &value = data.at("value");
-        return value.is_string() && SetConfiguredTencentTmtString(path.substr(std::string("tencent_tmt.").size()),
-                                                                  json::value_to<std::string>(value));
-    }
-    if (path == "aliyun_mt.enabled")
-        return SetConfiguredAliyunMtBool("enabled", json::value_to<bool>(data.at("value")));
-    if (path.rfind("aliyun_mt.", 0) == 0)
-    {
-        const json::value &value = data.at("value");
-        return value.is_string() && SetConfiguredAliyunMtString(path.substr(std::string("aliyun_mt.").size()),
-                                                                json::value_to<std::string>(value));
-    }
-    if (path == "custom_translation.enabled")
-        return SetConfiguredCustomTranslationBool("enabled", json::value_to<bool>(data.at("value")));
-    if (path.rfind("custom_translation.", 0) == 0)
-    {
-        const json::value &value = data.at("value");
-        return value.is_string() &&
-               SetConfiguredCustomTranslationString(path.substr(std::string("custom_translation.").size()),
-                                                    json::value_to<std::string>(value));
-    }
-    if (path == "niutrans.enabled")
-        return SetConfiguredNiuTransBool("enabled", json::value_to<bool>(data.at("value")));
-    if (path.rfind("niutrans.", 0) == 0)
-    {
-        const json::value &value = data.at("value");
-        return value.is_string() && SetConfiguredNiuTransString(path.substr(std::string("niutrans.").size()),
-                                                                json::value_to<std::string>(value));
-    }
-    if (path.rfind("bilibili_translate.", 0) == 0)
-    {
-        const json::value &value = data.at("value");
-        return value.is_string() &&
-               SetConfiguredBilibiliTranslateString(path.substr(std::string("bilibili_translate.").size()),
-                                                    json::value_to<std::string>(value));
-    }
-    if (path == "translation.provider" || path == "translation.english_provider" ||
-        path == "translation.english_target_language")
-    {
-        const json::value &value = data.at("value");
-        return value.is_string() && SetConfiguredTranslationString(path.substr(std::string("translation.").size()),
-                                                                   json::value_to<std::string>(value));
-    }
     if (path.rfind("network.", 0) == 0)
     {
         const json::value &value = data.at("value");
@@ -1247,56 +969,6 @@ bool ApplyConfigUpdate(const json::object &data)
             return SetConfiguredSyncString(key, json::value_to<std::string>(value));
         return false;
     }
-    if (path == "helpcode.show_sp_helpcode_in_candidate_window")
-        return SetConfiguredShowShuangpinHelpcodeInCandidateWindow(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_helpcode")
-        return SetConfiguredShuangpinHelpcodeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_helpcode_direct")
-        return SetConfiguredShuangpinHelpcodeDirect(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_helpcode_trigger_backtick")
-        return SetConfiguredShuangpinHelpcodeTriggerBacktick(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_helpcode_trigger_semicolon")
-        return SetConfiguredShuangpinHelpcodeTriggerSemicolon(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_helpcode_trigger_uppercase")
-        return SetConfiguredShuangpinHelpcodeTriggerUppercase(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_mid_sentence_helpcode")
-        return SetConfiguredShuangpinMidSentenceHelpcodeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_mid_sentence_helpcode_backtick")
-        return SetConfiguredShuangpinMidSentenceHelpcodeBacktick(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_mid_sentence_helpcode_semicolon")
-        return SetConfiguredShuangpinMidSentenceHelpcodeSemicolon(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_mid_sentence_helpcode_uppercase")
-        return SetConfiguredShuangpinMidSentenceHelpcodeUppercase(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_direct_helpcode")
-        return SetConfiguredShuangpinDirectHelpcodeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_direct_helpcode_slash")
-        return SetConfiguredShuangpinDirectHelpcodeSlash(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_direct_helpcode_uppercase")
-        return SetConfiguredShuangpinDirectHelpcodeUppercase(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_direct_helpcode_end_trigger")
-        return SetConfiguredShuangpinDirectHelpcodeEndTrigger(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.shuangpin_helpcode_schema")
-        return SetConfiguredShuangpinHelpcodeSchema(json::value_to<std::string>(data.at("value")));
-    if (path == "helpcode.quanpin_helpcode")
-        return SetConfiguredQuanpinHelpcodeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.quanpin_helpcode_schema")
-        return SetConfiguredQuanpinHelpcodeSchema(json::value_to<std::string>(data.at("value")));
-    if (path == "helpcode.paging_helpcode_minus_equal")
-        return SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kMinusEqual,
-                                                json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.paging_helpcode_comma_period")
-        return SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kCommaPeriod,
-                                                json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.paging_helpcode_brackets")
-        return SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kBrackets,
-                                                json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.paging_helpcode_tab")
-        return SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kTab, json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.paging_helpcode_page_up_down")
-        return SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kPageUpDown,
-                                                json::value_to<bool>(data.at("value")));
-    if (path == "helpcode.show_qp_helpcode_in_candidate_window")
-        return SetConfiguredShowQuanpinHelpcodeInCandidateWindow(json::value_to<bool>(data.at("value")));
     if (path == "quanpin.autocorrect_transposition")
         return SetConfiguredQuanpinAutocorrectTransposition(json::value_to<bool>(data.at("value")));
     if (path == "quanpin.autocorrect_neighbor")
@@ -1577,22 +1249,6 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
             if (!ec)
                 ShellExecuteW(hwnd, L"open", logs.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }
-        else if (type == "openHelpcodeDirectory")
-        {
-            const std::filesystem::path directory = metasequoia::path_from_utf8(GetCustomHelpcodeDirectory().c_str());
-            std::error_code ec;
-            std::filesystem::create_directories(directory, ec);
-            if (!ec)
-                ShellExecuteW(hwnd, L"open", directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        }
-        else if (type == "openShuangpinDirectory")
-        {
-            const std::filesystem::path directory = metasequoia::path_from_utf8(GetCustomShuangpinDirectory().c_str());
-            std::error_code ec;
-            std::filesystem::create_directories(directory, ec);
-            if (!ec)
-                ShellExecuteW(hwnd, L"open", directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        }
         else if (type == "collocationModelDownload")
         {
             // 后台线程下载，进度随下一次配置快照回给页面；页面在下载态轮询 configRequest。
@@ -1802,14 +1458,6 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
             g_worker->Submit([message = std::move(message)]() -> SerialTaskQueue::Completion {
                 return [message] { PostToPage(message); };
             });
-        }
-        else if (type == "openKeyboardPanel")
-        {
-            OpenKeyboardPanelApplication();
-        }
-        else if (type == "openHandwritingPanel")
-        {
-            OpenHandwritingPanelApplication();
         }
         else if (type == "restartServer")
         {

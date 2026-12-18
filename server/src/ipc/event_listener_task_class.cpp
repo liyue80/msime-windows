@@ -48,19 +48,14 @@ TaskClass ClassifyTask(TaskType type)
 
     // Other UI actions keep their existing priority.
     case TaskType::UiExpandCandidates:
-    case TaskType::ExitEnglishInputMode:
     case TaskType::ToolbarLanguageToggle:
         return TaskClass::UserAction;
 
     // 后台算完的富化结果：晚一轮就可能随下一次按键失效，但绝不能挡住下一次按键。
     case TaskType::ApplyCloudCandidate:
     case TaskType::ApplyAiCandidate:
-    case TaskType::ApplyEnglishCandidates:
-    case TaskType::ApplyCandidateTranslations:
-    case TaskType::ApplyMixedCandidates:
     case TaskType::ApplyRescoredOrder:
     case TaskType::RefreshWithEnrichment:
-    case TaskType::ApplyCandidatePhonetics:
         return TaskClass::Enrichment;
 
     // 没有人在等结果，但丢不得、也不能无限期拖着的事。

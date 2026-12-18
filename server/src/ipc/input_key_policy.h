@@ -7,25 +7,9 @@
 #include <string>
 #include <vector>
 #include "engine/contracts/candidate_digit_key.h"
-#include "engine/contracts/temporary_japanese_input.h"
 
 namespace FanyImeIpc
 {
-struct JapaneseKeyRoute
-{
-    bool long_vowel;
-    bool suppress_paging;
-};
-
-inline JapaneseKeyRoute ResolveJapaneseKeyRoute(bool japanese, uint32_t key, uint32_t character, uint32_t modifiers,
-                                                bool session_available)
-{
-    const auto action = FanyImeTemporaryJapanese::ClassifyKey(key, character, modifiers, japanese, 0,
-                                                              static_cast<const char *>(nullptr), 0, false);
-    return {session_available && action == FanyImeTemporaryJapanese::KeyAction::LongVowel,
-            japanese && (key == 0xBD || key == 0xBB)};
-}
-
 inline std::size_t ResolveCompositionCaret(std::size_t caret, const std::string &display_raw,
                                            const std::string &engine_raw, bool temporary_japanese)
 {

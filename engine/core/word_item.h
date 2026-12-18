@@ -12,10 +12,6 @@ enum class CandidateSource
     UserDatabase,
     CloudSuggestion,
     AiSuggestion,
-    EnglishDictionary,
-    QuickPhrase,
-    Emoji,
-    Kaomoji,
     Generated,
     Fallback,
     // 神经整句重排挑中的那一条：句子本身还是词格解出来的 n-best，chinese-ime-lm 的字符级
@@ -24,15 +20,9 @@ enum class CandidateSource
     // keyboard 档更快。两者都属于「猜出来的整句」，落库/学习判定与 Generated/Fallback 同类。
     NeuralDesktop,
     NeuralKeyboard,
-    // 全拼/双拼里打 rq / sj / xq 等唤醒词时混进普通候选的日期、时间、星期。Shift+T 模式里的同一批
-    // 文本仍记 Generated：那是独占的候选列表，不和别的候选排位置。
-    DateTime,
     // 万象语法模型（octagram .gram）在词格 n-best 上重排挑中的那一句。句子仍是词格
     // 解出来的，搭配强度表只负责挑；落库/学习判定与 NeuralDesktop/NeuralKeyboard 同类。
     Collocation,
-    // Shift+S 符号模式与符号混输查出的符号（others.db 的 symbol_code）。与 emoji 一样直接上屏，
-    // 不进词库、不调频。
-    Symbol,
 };
 
 struct WordItem

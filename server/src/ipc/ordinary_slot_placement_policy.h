@@ -12,22 +12,13 @@
 
 namespace FanyImeIpc
 {
-// 普通候选的来源：混输各来源（云、AI、英文、emoji、颜文字、符号、日期时间）与快捷短语以外的本地候选。
-// NormalizeMixedCandidateOrder 按来源分拣时把快捷短语算作本地候选（它的 default 分支），与这里不同：
-// 那里决定谁按异步来源重摆，这里决定字母词与符号能占谁的位置。加新来源时两处都要看。
+// 普通候选的来源：云候选与 AI 候选以外的本地候选。
 constexpr bool IsOrdinaryCandidateSource(CandidateSource source) noexcept
 {
     switch (source)
     {
     case CandidateSource::CloudSuggestion:
     case CandidateSource::AiSuggestion:
-    case CandidateSource::EnglishDictionary:
-    case CandidateSource::QuickPhrase:
-    case CandidateSource::Emoji:
-    case CandidateSource::Kaomoji:
-    case CandidateSource::Symbol:
-    case CandidateSource::DateTime:
-        return false;
     default:
         return true;
     }

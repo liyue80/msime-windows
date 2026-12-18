@@ -28,7 +28,6 @@ bool IsDictionaryCandidateLookupShortcut(UINT code, UINT modifiers);
 // it to open: the Server is not the foreground process when the chord is pressed.
 void AllowDictionaryPopupForeground();
 bool IsCharacterSetInputModeToggle(UINT code, UINT modifiers);
-bool IsTrilingualCycleEnabled();
 void PostOwnerMessageWithSyncFallback(HWND window, UINT message, WPARAM wParam = 0, LPARAM lParam = 0);
 bool IsShiftVk(UINT code);
 } // namespace key_event_sink_detail

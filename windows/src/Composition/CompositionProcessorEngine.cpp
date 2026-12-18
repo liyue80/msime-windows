@@ -272,9 +272,6 @@ BOOL CCompositionProcessorEngine::AddVirtualKey(WCHAR wch)
     }
 
     DWORD_PTR srgKeystrokeBufLen = _keystrokeBuffer.GetLength();
-    _caretPosition = FanyImeTemporaryJapanese::ClampCaret(
-        Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed), GetTemporaryJapanesePolicy(),
-        _keystrokeBuffer.Get(), static_cast<std::size_t>(srgKeystrokeBufLen), static_cast<std::size_t>(_caretPosition));
     if (wch == L'\'' && ((_caretPosition > 0 && _keystrokeBuffer.Get()[_caretPosition - 1] == L'\'') ||
                          (_caretPosition < srgKeystrokeBufLen && _keystrokeBuffer.Get()[_caretPosition] == L'\'')))
     {
@@ -355,11 +352,6 @@ BOOL CCompositionProcessorEngine::RemoveVirtualKeyBeforeCaret()
     {
         return FALSE;
     }
-    if (!FanyImeTemporaryJapanese::CanBackspace(Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
-                                                GetTemporaryJapanesePolicy(), _keystrokeBuffer.Get(),
-                                                static_cast<std::size_t>(_keystrokeBuffer.GetLength()),
-                                                static_cast<std::size_t>(_caretPosition)))
-        return FALSE;
     RemoveVirtualKey(_caretPosition - 1);
     return TRUE;
 }
@@ -377,12 +369,6 @@ BOOL CCompositionProcessorEngine::RemoveVirtualKeyAtCaret()
 BOOL CCompositionProcessorEngine::MoveCaret(int offset)
 {
     const LONGLONG next = static_cast<LONGLONG>(_caretPosition) + offset;
-    if (!FanyImeTemporaryJapanese::CanMoveCaret(Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
-                                                GetTemporaryJapanesePolicy(), _keystrokeBuffer.Get(),
-                                                static_cast<std::size_t>(_keystrokeBuffer.GetLength()), next))
-    {
-        return FALSE;
-    }
     _caretPosition = static_cast<DWORD_PTR>(next);
     return TRUE;
 }
@@ -390,10 +376,7 @@ BOOL CCompositionProcessorEngine::MoveCaret(int offset)
 void CCompositionProcessorEngine::MoveCaretToEdge(bool toEnd)
 {
     const std::size_t length = static_cast<std::size_t>(_keystrokeBuffer.GetLength());
-    _caretPosition = toEnd ? static_cast<DWORD_PTR>(length)
-                           : static_cast<DWORD_PTR>(FanyImeTemporaryJapanese::MinimumCaret(
-                                 Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
-                                 GetTemporaryJapanesePolicy(), _keystrokeBuffer.Get(), length));
+    _caretPosition = toEnd ? static_cast<DWORD_PTR>(length) : 0;
 }
 
 void CCompositionProcessorEngine::SetRenderedPreedit(std::wstring preedit, size_t prefixLength,
@@ -498,10 +481,7 @@ void CCompositionProcessorEngine::GetReadingStrings(_Inout_ CMetasequoiaImeArray
             *pNewString = _keystrokeBuffer;
         }
 
-        // V 模式的 * 是乘号不是通配符：标成通配符会让空格走通配符转换，算式就上不了屏。
-        const bool v_mode = FanyImeVModeInput::IsComposition(_keystrokeBuffer.Get(), _keystrokeBuffer.GetLength(),
-                                                             Global::VModeTrigger.load(std::memory_order_relaxed));
-        for (DWORD index = 0; index < _keystrokeBuffer.GetLength() && !v_mode; index++)
+        for (DWORD index = 0; index < _keystrokeBuffer.GetLength(); index++)
         {
             oneKeystroke.Set(_keystrokeBuffer.Get() + index, 1);
 

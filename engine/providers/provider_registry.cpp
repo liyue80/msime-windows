@@ -1,47 +1,19 @@
 #include "provider_registry.h"
 #include <stdexcept>
 
-ProviderRegistry::ProviderRegistry(const ShuangpinProfile &shuangpin_profile, metasequoia::RuntimePaths paths)
-    : pinyin_provider_(shuangpin_profile, paths),
-      wubi_provider_(metasequoia::path_to_utf8(paths.dictionary(metasequoia::assets::main_dictionary)), paths),
-      japanese_provider_(metasequoia::path_to_utf8(paths.dictionary(metasequoia::assets::main_dictionary)),
-                         metasequoia::path_to_utf8(paths.resource(metasequoia::assets::japanese_model)))
-{
-}
+ProviderRegistry::ProviderRegistry(metasequoia::RuntimePaths paths) : pinyin_provider_(std::move(paths)) {}
 
 ICandidateProvider &ProviderRegistry::resolve(SchemeType scheme_type)
 {
-    switch (scheme_type)
-    {
-    case SchemeType::Quanpin:
-    case SchemeType::Shuangpin:
-        return pinyin_provider_;
-    case SchemeType::Wubi:
-        return wubi_provider_;
-    case SchemeType::JapaneseRomaji:
-        return japanese_provider_;
-    default:
-        throw std::runtime_error("Unknown scheme type.");
-    }
+    if (scheme_type != SchemeType::Quanpin)
+        throw std::runtime_error("Unsupported scheme type.");
+    return pinyin_provider_;
 }
 
 void ProviderRegistry::reset_cache(SchemeType scheme_type)
 {
-    switch (scheme_type)
-    {
-    case SchemeType::Quanpin:
-    case SchemeType::Shuangpin:
-        pinyin_provider_.reset_cache();
-        return;
-    case SchemeType::Wubi:
-        wubi_provider_.reset_cache();
-        return;
-    case SchemeType::JapaneseRomaji:
-        japanese_provider_.reset_cache();
-        return;
-    default:
-        throw std::runtime_error("Unknown scheme type.");
-    }
+    (void)scheme_type;
+    pinyin_provider_.reset_cache();
 }
 
 int ProviderRegistry::create_word(SchemeType scheme_type, std::string pinyin, std::string word)

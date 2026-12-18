@@ -277,7 +277,6 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         }
         // Close the first-key window immediately on the reader thread.  The UI
         // message may be delayed, fail to post, or race a replacement handle.
-        pIME->_temporaryJapanesePolicy.store(0, std::memory_order_relaxed);
         pIME->_workerCommitReady.store(false, std::memory_order_release);
         pIME->_acknowledgedWorkerFocusToken.store(0, std::memory_order_release);
         pIME->_ResetVoiceCompositionAssemble();
@@ -462,23 +461,6 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             }
             validFrame = hasTerminator && (buf.data[0] == L'0' || buf.data[0] == L'1' || buf.data[0] == L'2') &&
                          buf.data[1] == L'\0';
-        }
-        if (validFrame && buf.msg_type == FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged)
-        {
-            validFrame = FanyImeTemporaryJapanese::IsValidPolicyFrame(buf.data, sizeof(buf.data) / sizeof(buf.data[0]));
-        }
-        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeChanged)
-        {
-            validFrame = FanyImeDirectHelpcode::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
-        }
-        if (validFrame && (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EndHelpcodeTriggersChanged ||
-                           buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeEndTriggerChanged))
-        {
-            validFrame = FanyImeEndHelpcode::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
-        }
-        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingHelpcodeKeysChanged)
-        {
-            validFrame = FanyImePagingHelpcode::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
         }
         if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EnumerationCommaKeysChanged)
         {
@@ -701,75 +683,10 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         {
             Global::HorizontalArrowSelectionEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
         }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MicrosoftShuangpinChanged)
-        {
-            Global::MicrosoftShuangpinEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeChanged)
-        {
-            Global::MidSentenceHelpcodeEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeSemicolonChanged)
-        {
-            Global::MidSentenceHelpcodeSemicolonEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeChanged)
-        {
-            Global::DirectHelpcodeSlashEnabled.store(FanyImeDirectHelpcode::SlashFromPayload(buf.data[0]),
-                                                     std::memory_order_relaxed);
-            Global::DirectHelpcodeEnabled.store(FanyImeDirectHelpcode::EnabledFromPayload(buf.data[0]),
-                                                std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeEndTriggerChanged)
-        {
-            // 大写字母在直接辅助码里本身是辅码，不当引导键，Server 也不会发这一位。
-            Global::DirectHelpcodeEndTriggerKeys.store(
-                FanyImeEndHelpcode::FlagsFromPayload(buf.data[0]) &
-                    (FanyImeEndHelpcode::kBacktick | FanyImeEndHelpcode::kSemicolon),
-                std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingHelpcodeKeysChanged)
-        {
-            Global::PagingHelpcodeKeys.store(FanyImePagingHelpcode::GroupsFromPayload(buf.data[0]),
-                                             std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeUppercaseChanged)
-        {
-            Global::MidSentenceHelpcodeUppercaseEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EndHelpcodeTriggersChanged)
-        {
-            Global::EndHelpcodeTriggers.store(FanyImeEndHelpcode::FlagsFromPayload(buf.data[0]),
-                                              std::memory_order_relaxed);
-        }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EnumerationCommaKeysChanged)
         {
             Global::EnumerationCommaKeys.store(FanyImeEnumerationComma::KeysFromPayload(buf.data[0]),
                                                std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::VModeChanged)
-        {
-            Global::VModeTrigger.store(FanyImeVModeInput::TriggerFromPayload(buf.data[0]), std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged)
-        {
-            if (pIME->_workerPipeGeneration.load(std::memory_order_acquire) != workerGeneration)
-                continue;
-            pIME->_temporaryJapanesePolicy.store(FanyImeTemporaryJapanese::FromPayload(buf.data[0]),
-                                                 std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged)
-        {
-            Global::JapaneseInputModeEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-            const HWND ownerWindow = pIME->_msgWndHandle;
-            if (ownerWindow && IsWindow(ownerWindow))
-            {
-                PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 0, 0);
-            }
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TrilingualCycleChanged)
-        {
-            Global::TrilingualCycleEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged)
         {

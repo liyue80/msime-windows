@@ -15,33 +15,15 @@ namespace FanyImeIpc
 // 这些来源只活在界面列表里，会话扩展重建不出来。
 inline bool IsUiOnlyCandidateSource(CandidateSource source)
 {
-    switch (source)
-    {
-    case CandidateSource::CloudSuggestion:
-    case CandidateSource::AiSuggestion:
-    case CandidateSource::EnglishDictionary:
-    case CandidateSource::Emoji:
-    case CandidateSource::Kaomoji:
-    case CandidateSource::Symbol:
-    case CandidateSource::DateTime:
-        return true;
-    default:
-        return false;
-    }
+    return source == CandidateSource::CloudSuggestion || source == CandidateSource::AiSuggestion;
 }
 
 // Session expansion rebuilds local candidates; asynchronous results only live in the UI list.
 // Quick phrases are rebuilt by the caller, so carry over only asynchronous sources, deduplicating
 // against the expanded list before applying the same ordering policy as worker callbacks.
 // Returns false when the list did not change.
-inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &ui, std::vector<WordItem> expanded,
-                                                     const EnglishPlacement &english_placement = {})
+inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &ui, std::vector<WordItem> expanded)
 {
-    // 精确英文命中且有简拼/不完整输入时整句猜测已从列表里隐藏；选词中只追加不重排的分支不会走归一化，
-    // 扩展重查出来的整句在这里一并挡掉，否则翻到后面又会看到它们。完整拼音输入的整句是正常候选，不挡。
-    // 英文（异步候选）只在 ui.items 里，判据从那里取。
-    if (english_placement.hide_guessed_sentences && HasExactEnglishCandidate(ui.items, english_placement))
-        HideGuessedSentences(expanded);
 
     if (ui.selection_started)
     {
@@ -111,7 +93,6 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
                          [&](const WordItem &item) { return item.word == candidate.word; }))
             expanded.push_back(candidate);
     }
-    NormalizeMixedCandidateOrder(expanded, 1, english_placement);
     const int current_page = ui.page_index;
     const int current_selection = ui.selected_index_in_page;
     // 横排固定宽度量出的各页个数决定了当前页从哪儿开始，留着它当前页才不会挪位。

@@ -54,37 +54,14 @@ std::string text(sqlite3_stmt *s, int index)
 }
 const char *name(PersonalDictionaryKind kind)
 {
-    switch (kind)
-    {
-    case PersonalDictionaryKind::Pinyin:
+    if (kind == PersonalDictionaryKind::Pinyin)
         return "pinyin";
-    case PersonalDictionaryKind::Wubi:
-        return "wubi";
-    case PersonalDictionaryKind::English:
-        return "english";
-    case PersonalDictionaryKind::QuickPhrase:
-        return "quick";
-    case PersonalDictionaryKind::Wubi98:
-        return "wubi98";
-    case PersonalDictionaryKind::WubiXsj:
-        return "wubixsj";
-    }
     throw std::runtime_error("Invalid dictionary kind");
 }
 PersonalDictionaryKind kind(const std::string &value)
 {
-    if (value == "wubi98")
-        return PersonalDictionaryKind::Wubi98;
-    if (value == "wubixsj")
-        return PersonalDictionaryKind::WubiXsj;
     if (value == "pinyin")
         return PersonalDictionaryKind::Pinyin;
-    if (value == "wubi")
-        return PersonalDictionaryKind::Wubi;
-    if (value == "english")
-        return PersonalDictionaryKind::English;
-    if (value == "quick")
-        return PersonalDictionaryKind::QuickPhrase;
     throw std::runtime_error("Invalid dictionary kind");
 }
 void bounded_text(const std::string &value, std::size_t maximum, bool empty = false)

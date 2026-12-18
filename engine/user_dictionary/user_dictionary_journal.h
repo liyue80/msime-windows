@@ -5,7 +5,6 @@
 #include <functional>
 #include <optional>
 #include "../core/word_item.h"
-#include "../core/wubi_profile.h"
 
 struct sqlite3;
 
@@ -14,21 +13,8 @@ namespace user_dictionary
 enum class DictionaryKind
 {
     Pinyin,
-    // 86 五笔（日志里写 wubi，表 wubi86）。
-    Wubi,
-    QuickPhrase,
-    English,
-    // 98 五笔与新世纪五笔，日志里写 wubi98 / wubixsj，表名同。只追加在末尾，已有的值不变。
-    Wubi98,
-    WubiXsj,
 };
 
-// 五笔方案下这一版码表的调频、删词和用户词归入的种类。
-DictionaryKind wubi_dictionary_kind(metasequoia::WubiProfile profile);
-// 三版五笔共用编码规则（1–4 个 a–y 字母），只是表不同。
-bool is_wubi_kind(DictionaryKind kind);
-// msime.db 里这个种类的五笔码表；不是五笔种类时为 nullptr。
-const char *wubi_table(DictionaryKind kind);
 // 日志 user_dictionary_operations.dictionary 列里的种类名（pinyin、wubi、wubi98、wubixsj、quick、english）。
 const char *dictionary_kind_name(DictionaryKind kind);
 std::optional<DictionaryKind> dictionary_kind_from_name(const std::string &name);
@@ -104,8 +90,6 @@ bool record_pinyin_upsert_from_database(const std::string &main_db_path, const s
 // attached-database transaction. Existing rows only: a missing (key,value) pair returns false
 // without inserting. Row-missing behaviour matches update_wubi_weight.
 // kind 选五笔版本的表（Wubi / Wubi98 / WubiXsj），不是五笔种类时返回 false。
-bool bump_wubi_weight(const std::string &main_db_path, const std::string &user_db_path, const std::string &key,
-                      const std::string &value, DictionaryKind kind = DictionaryKind::Wubi);
 // 同上，拼音分表（key 是带分隔符的完整全拼，表名按格式契约从它算）。长词前缀补全（#1343）选中时用：
 // 它的键和同页其他候选不同，不能走 adjust_candidate_ranking 按排位挪位置。
 bool bump_pinyin_weight(const std::string &main_db_path, const std::string &user_db_path, const std::string &key,
@@ -145,34 +129,21 @@ std::vector<UserLatinWord> user_latin_words(const std::string &user_db_path);
 // 快捷短语混排的调频状态。快捷短语与拼音候选的权重不在同一个量纲上，不能互相比较，所以
 // 按编码记一个槽位：同码快捷短语组前面排几个普通候选（见
 // metasequoia::local_modes::counts_toward_quick_phrase_slot）。没有记录即 0，组在首位。
-int quick_phrase_slot(const std::string &user_db_path, const std::string &code);
 // 用户选中了组里的一条快捷短语。累计到 trigger_count 次后按调频模式把组往前挪（槽位按
 // ranking_target 缩小），选中的不是组内第一条时再把它的权重升到组内最高 + 1 并记日志。
 // mode 为 "disabled" 时什么都不做。
-bool learn_quick_phrase_selection(const std::string &main_db_path, const std::string &user_db_path,
-                                  const std::string &code, const std::string &value, bool first_in_group,
-                                  const std::string &mode, int linear_step, int trigger_count);
 // 用户越过快捷短语组选了排在组后面的普通候选，ordinary_rank 是它在普通候选里的名次。
 // 把整组当成它前面的一个位置，它按调频模式的目标位置越过这一组时，累计到 trigger_count
 // 次后槽位 + 1，最多到 max_slot（首页最后一位）。
-bool learn_quick_phrase_bypass(const std::string &user_db_path, const std::string &code, int ordinary_rank,
-                               const std::string &mode, int linear_step, int trigger_count, int max_slot);
 
 // 中英混输里英文候选的调频状态，思路同快捷短语：英文词库和中文词库的权重不在同一个量纲上，
 // 不能比大小，所以按输入（小写）记一个槽位：首个英文候选在整个候选列表里的下标，0 是首位。
 // 没有记录时由调用方决定默认位置（精确匹配紧跟第一个中文候选，补全词在首页末位）。
-std::optional<int> english_slot(const std::string &user_db_path, const std::string &code);
 // 用户显式置顶英文候选：直接写槽位，不走计数。
-bool set_english_slot(const std::string &user_db_path, const std::string &code, int slot);
 // 用户选中了占着槽位的英文候选，english_index 是它此刻在列表里的下标。累计到 trigger_count
 // 次后，按调频模式从这个名次算出目标位置写成槽位，和中文调频一样可以一路升到首位。
-bool learn_english_slot_selection(const std::string &user_db_path, const std::string &code, int english_index,
-                                  const std::string &mode, int linear_step, int trigger_count);
 // 用户越过英文候选选了排在它后面的候选。english_index / selected_index 是两者在列表里的下标，
 // 选中的候选按调频模式的目标位置越过英文时，累计到 trigger_count 次后英文后退一位，最多到 max_slot。
-bool learn_english_slot_bypass(const std::string &user_db_path, const std::string &code, int english_index,
-                               int selected_index, const std::string &mode, int linear_step, int trigger_count,
-                               int max_slot);
 
 // 日期时间格式（rq / sj / xq 那几组）的调频状态。日期文本每天都变，不能按文字记，所以按格式 ID
 // （WordItem::pinyin，见 local_modes::query_date_time）记一份整组的顺序，category 是
@@ -181,17 +152,9 @@ bool learn_english_slot_bypass(const std::string &user_db_path, const std::strin
 //
 // 按学到的顺序重排一组日期时间候选（learned_order 为 false 时跳过，调频关闭时用），再按固定位置摆放
 // （fixed_position 置为固定的位置）。
-void apply_date_time_order(const std::string &user_db_path, const std::string &category,
-                           std::vector<WordItem> &candidates, bool learned_order = true);
 // 用户选中了 format_id。累计到 trigger_count 次后按调频模式把它往前挪，mode 为 "disabled" 时什么都不做。
-bool learn_date_time_selection(const std::string &user_db_path, const std::string &category,
-                               const std::vector<std::string> &default_ids, const std::string &format_id,
-                               const std::string &mode, int linear_step, int trigger_count);
 // 用户显式置顶：直接挪到首位，不走计数。
-bool pin_date_time_format(const std::string &user_db_path, const std::string &category,
-                          const std::vector<std::string> &default_ids, const std::string &format_id);
 // 固定位置写进 fixed_candidate_positions 用的 context_key，entry_key 与 value 都写格式 ID。
-std::string date_time_fixed_position_context(const std::string &category);
 
 // 繁体模式下用户选过的写法：同一个（全拼键 key, 简体底词 base_word）只留最后一次选的写法 spelling。
 // 存在日志库自己的表里，不进操作日志：replay 不读它，出厂词库与完整状态导出里都没有它。
@@ -257,20 +220,11 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
                               const std::string &entry_key, const std::string &value, const std::string &mode,
                               int linear_step, int trigger_count, bool force_top, bool *ranking_changed = nullptr,
                               DictionaryKind kind = DictionaryKind::Pinyin);
-bool adjust_english_candidate_ranking(const std::string &english_db_path, const std::string &user_db_path,
-                                      const std::string &context_key, const std::vector<WordItem> &ordered_candidates,
-                                      const std::string &entry_key, const std::string &value, const std::string &mode,
-                                      int linear_step, int trigger_count, bool force_top,
-                                      bool *ranking_changed = nullptr);
 // Delete an exact dictionary key and persist its tombstone in one attached-database
 // transaction. Supports Pinyin, Wubi and English; false preserves candidate rows and journal operations
 // on statement/commit failures (not a cross-file power-loss guarantee in WAL mode).
 bool delete_dictionary_candidate(const std::string &dictionary_db_path, const std::string &user_db_path,
                                  DictionaryKind kind, const std::string &entry_key, const std::string &value);
-bool delete_english_candidate(const std::string &english_db_path, const std::string &user_db_path,
-                              const std::string &entry_key, const std::string &value);
-bool learn_entered_english_word(const std::string &english_db_path, const std::string &user_db_path,
-                                const std::string &display, std::int64_t weight = 10);
 bool set_fixed_position(const std::string &user_db_path, const std::string &context_key, const std::string &entry_key,
                         const std::string &value, int position);
 bool clear_fixed_position(const std::string &user_db_path, const std::string &context_key, const std::string &entry_key,

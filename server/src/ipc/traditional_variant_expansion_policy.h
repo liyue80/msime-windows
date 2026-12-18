@@ -31,7 +31,7 @@ enum class VariantExpansion
 
 inline VariantExpansion VariantExpansionFor(const WordItem &item)
 {
-    if (item.scheme == SchemeType::JapaneseRomaji || item.original_input)
+    if (item.original_input)
         return VariantExpansion::Unchanged;
     switch (item.source)
     {
@@ -332,10 +332,7 @@ struct CandidateSpellingSettings
     TraditionalRegion region;
     // 字形设置是繁体。
     bool traditional_character_set;
-    // 当前输入方案。
-    SchemeType scheme;
-    // 当前候选列表是 U 模式（部件拆字）的结果。
-    bool radical_candidate_list;
+
 };
 
 /**
@@ -345,9 +342,7 @@ struct CandidateSpellingSettings
  */
 inline WordItem WithFirstTraditionalSpellingOf(WordItem item, const CandidateSpellingSettings &settings)
 {
-    if (!ShouldConvertCandidateTextToTraditional(settings.traditional_character_set,
-                                                 settings.scheme == SchemeType::JapaneseRomaji,
-                                                 settings.radical_candidate_list))
+    if (!ShouldConvertCandidateTextToTraditional(settings.traditional_character_set, false, false))
         return item;
     auto spelled = ExpandTraditionalVariants({item}, settings.index, settings.region, NoRememberedSpellings());
     return spelled.empty() ? item : std::move(spelled.front());
@@ -363,7 +358,6 @@ inline bool ShouldInsertAsyncCandidate(const std::vector<WordItem> &items, const
                                        const CandidateSpellingSettings &settings)
 {
     WordItem candidate(pinyin, word, 0, source);
-    candidate.scheme = settings.scheme;
     return !ListsWordOrSpellingOf(items, WithFirstTraditionalSpellingOf(std::move(candidate), settings));
 }
 } // namespace FanyImeIpc

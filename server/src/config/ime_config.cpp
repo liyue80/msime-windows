@@ -17,25 +17,17 @@
 #include <vector>
 #include "utils/common_utils.h"
 #include "global/globals.h"
-#include "clipboard/clipboard_history.h"
-#include "engine/common/helpcode_utils.h"
 #include "engine/core/data_path.h"
-#include "engine/core/wubi_profile.h"
 #include "engine/contracts/input_state_shortcuts.h"
 #include "statistics/stats_store.h"
 #include "voice-input/voice_providers.h"
 #include "ai/chat_request_params.h"
-#include "cloud/bilibili_translation.h"
 
 using namespace ime_config_detail;
 
 namespace ime_config_detail
 {
 // A custom schema whose file was removed falls back to the default instead of loading an empty table.
-bool IsHelpcodeSchemaAvailable(const std::string &schema)
-{
-    return HelpcodeUtils::is_helpcode_schema_available(metasequoia::data_directory(), schema);
-}
 } // namespace ime_config_detail
 
 namespace
@@ -45,12 +37,6 @@ std::string g_session_backend = "legacy";
 
 namespace ime_config_detail
 {
-SchemeType g_input_scheme = SchemeType::Shuangpin;
-std::string g_input_mode = "chinese";
-std::atomic<bool> g_configured_input_mode_japanese{false};
-std::atomic<ActiveInputMode> g_active_input_mode{ActiveInputMode::Configured};
-std::atomic<bool> g_trilingual_cycle_enabled{false};
-std::string g_japanese_schema = "romaji";
 std::string g_character_set = "simplified";
 std::string g_default_ime_mode = "chinese";
 std::string g_ime_mode_scope = "app";
@@ -68,7 +54,6 @@ InputStateShortcutValues g_input_state_shortcuts = [] {
 }();
 int g_candidate_page_size = 8;
 std::string g_candidate_font = "Noto Sans SC";
-std::string g_candidate_english_font = "Segoe UI";
 std::string g_candidate_default_font = "Microsoft YaHei";
 std::vector<std::string> g_candidate_fallback_fonts = {"Noto Sans SC", "Microsoft YaHei"};
 int g_candidate_font_size = 16;
@@ -81,54 +66,19 @@ std::atomic_bool g_statistics_enabled{false};
 // 统计保留策略（forever|30d|90d|180d|365d），默认永久保留。
 std::string g_statistics_retention = "forever";
 std::string g_candidate_text_color = "auto";
-std::string g_shuangpin_schema = "xiaohe";
-std::string g_wubi_schema = "wubi86";
 // 五笔拼音混输是独立开关：同一串字母同时给五笔码表和全拼，五笔候选在前。与 z 键角色无关。
-bool g_wubi_mixed_pinyin = false;
 // 混输时在拼音候选后显示该词的五笔全码，方便学五笔。默认关闭：新增显示内容不改变升级用户的现有观感。
-bool g_wubi_code_hint = false;
 // 造词时 Esc 只清掉还没选的拼音、保留已选的词（小狼毫风格），第二次 Esc 才整体取消。默认关闭。
 bool g_escape_keeps_selected_word = false;
 // 回车上屏英文时顺带写入英文词库。默认开启，保持原有行为。
-bool g_enter_learns_english_word = true;
 // 英文候选模式下空格、数字键或鼠标上屏后自动补一个空格。默认开启。
-bool g_english_commit_with_space = true;
 // 英文候选模式下在高亮候选下方显示音标与释义。默认开启。
 // 五笔 z 键角色两态：off | wildcard。非法值回落 off（升级用户零变化）。
-std::string g_wubi_z_mode = "off";
 // 四码唯一自动上屏与顶字是两个独立开关，与混输、z 键角色都无关：前者决定第四键落下即上屏，
 // 后者决定完整四码后再敲字母时是否上屏首选并把字母留作下一组合开头。两者默认都开，
 // 保持开关落地前的无条件行为，升级用户零感知。
-bool g_wubi_four_code_auto_commit = true;
-bool g_wubi_fifth_code_top_commit = true;
-std::string g_shuangpin_preedit_mode = "quanpin";
 std::string g_tsf_preedit_style = "raw";
 // 双拼方案下行内 / 候选窗预编辑显示转换后的全拼（原始按键去掉分词符号），默认关闭。
-bool g_tsf_preedit_shuangpin_quanpin = false;
-bool g_candidate_window_preedit_shuangpin_quanpin = false;
-bool g_shuangpin_helpcode_enabled = true;
-bool g_shuangpin_helpcode_direct = true;
-bool g_shuangpin_helpcode_trigger_backtick = false;
-bool g_shuangpin_helpcode_trigger_semicolon = true;
-bool g_shuangpin_helpcode_trigger_uppercase = false;
-bool g_shuangpin_mid_sentence_helpcode_enabled = false;
-bool g_shuangpin_mid_sentence_helpcode_backtick = true;
-bool g_shuangpin_mid_sentence_helpcode_semicolon = false;
-bool g_shuangpin_mid_sentence_helpcode_uppercase = false;
-bool g_shuangpin_direct_helpcode_enabled = false;
-bool g_shuangpin_direct_helpcode_slash = true;
-bool g_shuangpin_direct_helpcode_uppercase = false;
-bool g_shuangpin_direct_helpcode_end_trigger = false;
-bool g_quanpin_helpcode_enabled = true;
-bool g_paging_helpcode_minus_equal = false;
-bool g_paging_helpcode_comma_period = false;
-bool g_paging_helpcode_brackets = false;
-bool g_paging_helpcode_tab = false;
-bool g_paging_helpcode_page_up_down = false;
-std::string g_shuangpin_helpcode_schema = "lantian";
-std::string g_quanpin_helpcode_schema = "lantian";
-bool g_show_shuangpin_helpcode_in_candidate_window = true;
-bool g_show_quanpin_helpcode_in_candidate_window = true;
 // The legacy single "quanpin.autocorrect" key is deliberately not read anymore:
 // all four correction types default to off and users opt in from the settings page.
 // The two legacy switches may still be set by users who had them on; the deletion and
@@ -158,17 +108,6 @@ int g_floating_toolbar_font_size = kFloatingToolbarFontSizeDefault;
 bool g_floating_toolbar_auto_hide = false;
 int g_floating_toolbar_auto_hide_delay = kFloatingToolbarAutoHideDelayDefault;
 bool g_floating_toolbar_shadow = true;
-bool g_english_candidates_enabled = false;
-bool g_candidate_translations_enabled = false;
-std::atomic_bool g_english_candidate_translations_enabled{false};
-std::atomic_bool g_candidate_translation_show_pos{true};
-std::atomic_bool g_candidate_translation_single_sense{false};
-std::atomic_bool g_english_candidate_translation_show_pos{true};
-std::atomic_bool g_english_candidate_translation_single_sense{false};
-std::atomic_bool g_candidate_translation_phonetics{false};
-std::atomic_bool g_english_candidate_phonetics{false};
-int g_english_mixed_input_min_chars = kEnglishMixedInputMinCharsDefault;
-int g_english_mixed_input_first_page_count = kEnglishMixedInputFirstPageCountDefault;
 bool g_cloud_candidates_enabled = true;
 // 整句候选来源与去重补位开关：词格、Google 和神经速度档默认开，神经效果档与去重补位默认关。
 bool g_assoc_sentence_wordlattice = false;
@@ -192,35 +131,12 @@ double g_assoc_sentence_collocation_weak_penalty = -100.0;
 double g_assoc_sentence_collocation_rear_penalty = -18.0;
 // 候选窗整句候选后的来源标签（〔Trigram〕〔神经K〕等），默认不显示。
 bool g_assoc_sentence_source_badge = false;
-bool g_emoji_mixed_input_enabled = false;
-bool g_kaomoji_mixed_input_enabled = false;
-bool g_symbol_mixed_input_enabled = false;
-bool g_radical_mode_enabled = true;
-bool g_quick_phrase_enabled = true;
-bool g_quick_phrase_candidates_enabled = false;
-bool g_quick_phrase_frequency_enabled = true;
-bool g_mixed_candidates_enabled = true;
-bool g_date_time_candidates_enabled = false;
-bool g_date_time_menu_enabled = true;
-bool g_date_time_mode_enabled = true;
-bool g_emoji_mode_enabled = false;
-bool g_kaomoji_mode_enabled = false;
-bool g_symbol_mode_enabled = true;
-bool g_jianpin_mode_enabled = true;
-bool g_y_mode_enabled = true;
-bool g_r_mode_enabled = true;
-bool g_v_mode_enabled = true;
-bool g_clipboard_history_enabled = false;
-bool g_language_bar_enabled = true;
-bool g_language_bar_show_ime_mode = true;
-bool g_language_bar_show_double_single_byte = true;
-bool g_language_bar_show_punctuation = true;
 // DR Dict 词典联动：右键菜单「查词典」与两个查词快捷键，默认全部关闭。候选窗右键菜单在界面线程上读，
 // 快捷键在工作线程上读，所以用原子量。
 std::atomic<bool> g_dr_dict_enabled{false};
+std::atomic<bool> g_dr_dict_english_popup{true};
 std::atomic<bool> g_dr_dict_lookup_candidate_hotkey{false};
 std::atomic<bool> g_dr_dict_lookup_preedit_hotkey{false};
-std::atomic<bool> g_dr_dict_english_popup{true};
 bool g_paging_minus_equal_enabled = true;
 bool g_paging_comma_period_enabled = false;
 bool g_paging_brackets_enabled = false;
@@ -258,15 +174,12 @@ std::string g_settings_window_linger = "off";
 bool g_settings_launch_animation = true;
 // 发现新版本时由后台自动下载安装包并校验。出厂关闭：自动下载会占带宽和磁盘，
 // 属于要用户主动打开的行为。
-bool g_auto_download_update = false;
 std::string g_theme_mode = "system";
 std::string g_theme_settings = "follow";
 std::string g_theme_cand = "follow";
 std::string g_theme_ftb = "follow";
 std::string g_theme_menu = "follow";
 std::string g_theme_emoji = "follow";
-std::string g_theme_screen_keyboard = "follow";
-std::string g_theme_handwriting = "follow";
 std::string g_theme_voice = "follow";
 // LoadImeConfig rewrites g_voice_input from the IPC worker thread while the voice control thread and the low-level
 // keyboard hook read it, so every access goes through this process-local lock. Unlike ConfigFileLock it is never held
@@ -284,15 +197,6 @@ bool g_persist_polish_token_slot = false;
 namespace ime_config_detail
 {
 AiAssistantConfig g_ai_assistant;
-TencentTmtConfig g_tencent_tmt;
-AliyunMtConfig g_aliyun_mt;
-CustomTranslationConfig g_custom_translation;
-NiuTransConfig g_niutrans;
-BilibiliTranslateConfig g_bilibili_translate;
-std::string g_translation_provider = "tencent";
-std::string g_translation_english_target_language = "zh";
-std::string g_translation_english_provider = "tencent";
-bool g_translation_english_provider_explicit = false;
 std::mutex g_network_proxy_mutex;
 NetworkProxyConfig g_network_proxy;
 FrequencyAdjustmentConfig g_frequency_adjustment;
@@ -363,11 +267,6 @@ bool IsValidSettingsWindowLinger(const std::string &linger)
            linger == "60m" || linger == "forever";
 }
 
-bool IsValidTranslationTargetLanguage(const std::string &language)
-{
-    static constexpr std::string_view kLanguages[] = {"en", "fr", "ja", "es", "ru", "de", "ko", "th", "vi", "it"};
-    return std::find(std::begin(kLanguages), std::end(kLanguages), language) != std::end(kLanguages);
-}
 } // namespace ime_config_detail
 
 namespace
@@ -489,9 +388,6 @@ bool LoadImeConfig()
         g_candidate_font = tbl["appearance"]["font"].value_or(std::string("Noto Sans SC"));
         if (g_candidate_font.empty())
             g_candidate_font = "Noto Sans SC";
-        g_candidate_english_font = tbl["appearance"]["english_font"].value_or(std::string("Segoe UI"));
-        if (g_candidate_english_font.empty())
-            g_candidate_english_font = "Segoe UI";
         g_candidate_default_font = tbl["appearance"]["default_font"].value_or(std::string("Microsoft YaHei"));
         if (g_candidate_default_font.empty())
             g_candidate_default_font = "Microsoft YaHei";
@@ -531,24 +427,7 @@ bool LoadImeConfig()
             g_candidate_text_color = color.empty() ? "auto" : color;
         }
         g_session_backend = tbl["input"]["session_backend"].value_or(std::string("legacy"));
-        g_input_scheme = ParseScheme(tbl["input"]["schema"].value_or(std::string("shuangpin")));
-        {
-            const std::string mode = tbl["input"]["mode"].value_or(std::string("chinese"));
-            const std::string configured_mode = mode == "japanese" ? "japanese" : "chinese";
-            const bool trilingual_cycle = tbl["keybindings"]["trilingual_cycle"].value_or(false);
-            // An unrelated settings reload must not undo a runtime language cycle.
-            // Explicit language/cycle preference changes start from the saved mode.
-            if (!trilingual_cycle || trilingual_cycle != g_trilingual_cycle_enabled.load(std::memory_order_relaxed) ||
-                configured_mode != g_input_mode)
-                g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
-            g_input_mode = configured_mode;
-            g_configured_input_mode_japanese.store(configured_mode == "japanese", std::memory_order_relaxed);
-            g_trilingual_cycle_enabled.store(trilingual_cycle, std::memory_order_relaxed);
-        }
-        {
-            const std::string schema = tbl["input"]["japanese_schema"].value_or(std::string("romaji"));
-            g_japanese_schema = schema == "romaji" ? schema : "romaji";
-        }
+
         const std::string character_set = tbl["input"]["character_set"].value_or(std::string("simplified"));
         g_character_set = character_set == "traditional" ? "traditional" : "simplified";
         {
@@ -559,74 +438,6 @@ bool LoadImeConfig()
             const std::string scope = tbl["input"]["ime_mode_scope"].value_or(std::string("app"));
             g_ime_mode_scope = scope == "global" ? "global" : "app";
         }
-        {
-            // 自定义方案每次加载配置都重读文件；文件删了或写错就回落小鹤，而不是带着半张表输入。
-            const std::string schema = tbl["input"]["shuangpin_schema"].value_or(std::string("xiaohe"));
-            g_shuangpin_schema = LoadShuangpinSchema(schema) ? schema : "xiaohe";
-        }
-        {
-            // 不认识的码表版本（手改写错、或更新的版本加的）按 86 五笔读，不带着一张不存在的表输入。
-            const std::string schema = tbl["input"]["wubi_schema"].value_or(std::string("wubi86"));
-            g_wubi_schema = metasequoia::wubi_profile_from_name(schema) ? schema : "wubi86";
-        }
-        g_wubi_mixed_pinyin = tbl["input"]["wubi_mixed_pinyin"].value_or(false);
-        g_wubi_code_hint = tbl["input"]["wubi_code_hint"].value_or(false);
-        g_escape_keeps_selected_word = tbl["input"]["escape_keeps_selected_word"].value_or(false);
-        g_enter_learns_english_word = tbl["input"]["enter_learns_english_word"].value_or(true);
-        g_english_commit_with_space = tbl["input"]["english_commit_with_space"].value_or(true);
-        const std::string z_mode = tbl["input"]["wubi_z_mode"].value_or(std::string("off"));
-        g_wubi_z_mode = z_mode == "wildcard" ? "wildcard" : "off";
-        g_wubi_four_code_auto_commit = tbl["input"]["wubi_four_code_auto_commit"].value_or(true);
-        g_wubi_fifth_code_top_commit = tbl["input"]["wubi_fifth_code_top_commit"].value_or(true);
-        g_shuangpin_preedit_mode = tbl["input"]["shuangpin_preedit_mode"].value_or(std::string("quanpin"));
-        g_shuangpin_helpcode_enabled = tbl["helpcode"]["shuangpin_helpcode"].value_or(true);
-        g_shuangpin_helpcode_direct = tbl["helpcode"]["shuangpin_helpcode_direct"].value_or(true);
-        g_shuangpin_helpcode_trigger_backtick = tbl["helpcode"]["shuangpin_helpcode_trigger_backtick"].value_or(false);
-        g_shuangpin_helpcode_trigger_semicolon = tbl["helpcode"]["shuangpin_helpcode_trigger_semicolon"].value_or(true);
-        g_shuangpin_helpcode_trigger_uppercase =
-            tbl["helpcode"]["shuangpin_helpcode_trigger_uppercase"].value_or(false);
-        // 三个都关是合法状态（句中辅助码把最后一个键拿走了），不补默认：补出来的键可能正被句中辅助码占着。
-        g_shuangpin_mid_sentence_helpcode_enabled = tbl["helpcode"]["shuangpin_mid_sentence_helpcode"].value_or(false);
-        g_shuangpin_mid_sentence_helpcode_backtick =
-            tbl["helpcode"]["shuangpin_mid_sentence_helpcode_backtick"].value_or(true);
-        g_shuangpin_mid_sentence_helpcode_semicolon =
-            tbl["helpcode"]["shuangpin_mid_sentence_helpcode_semicolon"].value_or(false);
-        g_shuangpin_mid_sentence_helpcode_uppercase =
-            tbl["helpcode"]["shuangpin_mid_sentence_helpcode_uppercase"].value_or(false);
-        g_shuangpin_direct_helpcode_enabled = tbl["helpcode"]["shuangpin_direct_helpcode"].value_or(false);
-        g_shuangpin_direct_helpcode_slash = tbl["helpcode"]["shuangpin_direct_helpcode_slash"].value_or(true);
-        g_shuangpin_direct_helpcode_uppercase = tbl["helpcode"]["shuangpin_direct_helpcode_uppercase"].value_or(false);
-        g_shuangpin_direct_helpcode_end_trigger =
-            tbl["helpcode"]["shuangpin_direct_helpcode_end_trigger"].value_or(false);
-        // 至少留一个（设置页取消不掉最后一个）；手改成两个都关时按默认的 / 生效，不改写配置文件。
-        if (!g_shuangpin_direct_helpcode_slash && !g_shuangpin_direct_helpcode_uppercase)
-        {
-            g_shuangpin_direct_helpcode_slash = true;
-        }
-        // 两者互斥（设置页开一个会关另一个）。互斥之前存下的配置可能两个都开着，那时实际生效的本来就是
-        // 直接辅助码；这里只在内存里把句中辅助码视为关闭，让设置页显示与行为一致，不改写用户的配置文件。
-        if (g_shuangpin_direct_helpcode_enabled)
-        {
-            g_shuangpin_mid_sentence_helpcode_enabled = false;
-        }
-        g_quanpin_helpcode_enabled = tbl["helpcode"]["quanpin_helpcode"].value_or(true);
-        g_paging_helpcode_minus_equal = tbl["helpcode"]["paging_helpcode_minus_equal"].value_or(false);
-        g_paging_helpcode_comma_period = tbl["helpcode"]["paging_helpcode_comma_period"].value_or(false);
-        g_paging_helpcode_brackets = tbl["helpcode"]["paging_helpcode_brackets"].value_or(false);
-        g_paging_helpcode_tab = tbl["helpcode"]["paging_helpcode_tab"].value_or(false);
-        g_paging_helpcode_page_up_down = tbl["helpcode"]["paging_helpcode_page_up_down"].value_or(false);
-        const std::string shuangpin_helpcode_schema =
-            tbl["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string("lantian"));
-        g_shuangpin_helpcode_schema =
-            IsHelpcodeSchemaAvailable(shuangpin_helpcode_schema) ? shuangpin_helpcode_schema : "lantian";
-        const std::string quanpin_helpcode_schema =
-            tbl["helpcode"]["quanpin_helpcode_schema"].value_or(std::string("lantian"));
-        g_quanpin_helpcode_schema =
-            IsHelpcodeSchemaAvailable(quanpin_helpcode_schema) ? quanpin_helpcode_schema : "lantian";
-        g_show_shuangpin_helpcode_in_candidate_window =
-            tbl["helpcode"]["show_sp_helpcode_in_candidate_window"].value_or(true);
-        g_show_quanpin_helpcode_in_candidate_window =
-            tbl["helpcode"]["show_qp_helpcode_in_candidate_window"].value_or(true);
         g_quanpin_autocorrect_transposition = tbl["quanpin"]["autocorrect_transposition"].value_or(false);
         g_quanpin_autocorrect_neighbor = tbl["quanpin"]["autocorrect_neighbor"].value_or(false);
         g_quanpin_autocorrect_deletion = tbl["quanpin"]["autocorrect_deletion"].value_or(false);
@@ -665,7 +476,6 @@ bool LoadImeConfig()
         g_floating_toolbar_items.punctuation = tbl["general"]["floating_toolbar_punctuation"].value_or(true);
         g_floating_toolbar_items.character_set = tbl["general"]["floating_toolbar_character_set"].value_or(true);
         g_floating_toolbar_items.emoji = tbl["general"]["floating_toolbar_emoji"].value_or(true);
-        g_floating_toolbar_items.screen_keyboard = tbl["general"]["floating_toolbar_screen_keyboard"].value_or(false);
         g_floating_toolbar_items.settings = tbl["general"]["floating_toolbar_settings"].value_or(true);
         {
             const double scale = tbl["general"]["floating_toolbar_scale"].value_or(1.0);
@@ -685,47 +495,6 @@ bool LoadImeConfig()
                                                      ? auto_hide_delay
                                                      : kFloatingToolbarAutoHideDelayDefault;
             g_floating_toolbar_shadow = tbl["general"]["floating_toolbar_shadow"].value_or(true);
-        }
-        g_english_candidates_enabled = tbl["general"]["cn_en_mixed_input"].value_or(false);
-        g_candidate_translations_enabled = tbl["general"]["candidate_translations"].value_or(false);
-        // 拆开之前一个开关管中英两边：没有新键的配置跟着旧开关走。
-        g_english_candidate_translations_enabled.store(
-            tbl["general"]["english_candidate_translations"].value_or(g_candidate_translations_enabled),
-            std::memory_order_relaxed);
-        g_candidate_translation_show_pos.store(tbl["general"]["candidate_translation_show_pos"].value_or(true),
-                                               std::memory_order_relaxed);
-        g_candidate_translation_single_sense.store(tbl["general"]["candidate_translation_single_sense"].value_or(false),
-                                                   std::memory_order_relaxed);
-        // 英文候选的译文显示另有一套；没有新键的配置跟着中文候选那边的走。
-        g_english_candidate_translation_show_pos.store(
-            tbl["general"]["english_candidate_translation_show_pos"].value_or(
-                g_candidate_translation_show_pos.load(std::memory_order_relaxed)),
-            std::memory_order_relaxed);
-        g_english_candidate_translation_single_sense.store(
-            tbl["general"]["english_candidate_translation_single_sense"].value_or(
-                g_candidate_translation_single_sense.load(std::memory_order_relaxed)),
-            std::memory_order_relaxed);
-        g_candidate_translation_phonetics.store(tbl["general"]["candidate_translation_phonetics"].value_or(false),
-                                                std::memory_order_relaxed);
-        // 原来的 input.english_candidate_detail（高亮候选下方的音标与释义）拆成了这个开关和英文候选翻译。
-        g_english_candidate_phonetics.store(tbl["general"]["english_candidate_phonetics"].value_or(
-                                                tbl["input"]["english_candidate_detail"].value_or(false)),
-                                            std::memory_order_relaxed);
-        {
-            const int min_chars =
-                tbl["general"]["cn_en_mixed_input_min_chars"].value_or(kEnglishMixedInputMinCharsDefault);
-            g_english_mixed_input_min_chars =
-                min_chars >= kEnglishMixedInputMinCharsMin && min_chars <= kEnglishMixedInputMinCharsMax
-                    ? min_chars
-                    : kEnglishMixedInputMinCharsDefault;
-        }
-        {
-            const int count =
-                tbl["general"]["cn_en_mixed_input_first_page_count"].value_or(kEnglishMixedInputFirstPageCountDefault);
-            g_english_mixed_input_first_page_count =
-                count >= kEnglishMixedInputFirstPageCountMin && count <= kEnglishMixedInputFirstPageCountMax
-                    ? count
-                    : kEnglishMixedInputFirstPageCountDefault;
         }
         g_cloud_candidates_enabled = tbl["general"]["cloud_candidates"].value_or(true);
         g_assoc_sentence_wordlattice = tbl["association"]["sentence_wordlattice"].value_or(false);
@@ -757,38 +526,7 @@ bool LoadImeConfig()
         g_assoc_sentence_collocation_rear_penalty =
             tbl["association"]["sentence_collocation_rear_penalty"].value_or(-18.0);
         g_assoc_sentence_source_badge = tbl["association"]["sentence_source_badge"].value_or(false);
-        g_emoji_mixed_input_enabled = tbl["general"]["emoji_mixed_input"].value_or(false);
-        g_kaomoji_mixed_input_enabled = tbl["general"]["kaomoji_mixed_input"].value_or(false);
-        g_symbol_mixed_input_enabled = tbl["general"]["symbol_mixed_input"].value_or(false);
         // 改名前的 unicode_mode 作迁移兜底；升级合并已把它搬到新键，新写入只用新键。
-        g_radical_mode_enabled = tbl["utility"]["radical_mode"].value_or(tbl["utility"]["unicode_mode"].value_or(true));
-        g_quick_phrase_enabled = tbl["utility"]["quick_phrase"].value_or(true);
-        g_quick_phrase_candidates_enabled = tbl["utility"]["quick_phrase_candidates"].value_or(false);
-        g_quick_phrase_frequency_enabled = tbl["utility"]["quick_phrase_frequency"].value_or(true);
-        g_mixed_candidates_enabled = tbl["utility"]["mixed_candidates"].value_or(true);
-        g_date_time_candidates_enabled = tbl["utility"]["date_time_candidates"].value_or(false);
-        g_date_time_menu_enabled = tbl["utility"]["date_time_menu"].value_or(true);
-        g_date_time_mode_enabled = tbl["utility"]["date_time_mode"].value_or(true);
-        g_emoji_mode_enabled = tbl["utility"]["emoji_mode"].value_or(false);
-        g_kaomoji_mode_enabled = tbl["utility"]["kaomoji_mode"].value_or(false);
-        g_symbol_mode_enabled = tbl["utility"]["symbol_mode"].value_or(true);
-        g_jianpin_mode_enabled = tbl["utility"]["jianpin_mode"].value_or(true);
-        g_y_mode_enabled = tbl["utility"]["y_mode"].value_or(true);
-        g_r_mode_enabled = tbl["utility"]["r_mode"].value_or(true);
-        g_v_mode_enabled = tbl["utility"]["v_mode"].value_or(true);
-        {
-            const bool previous_clipboard_history = g_clipboard_history_enabled;
-            static bool clipboard_history_loaded = false;
-            g_clipboard_history_enabled = TomlFlexibleBool(tbl["utility"]["clipboard_history"], false);
-            if (!g_clipboard_history_enabled && (previous_clipboard_history || !clipboard_history_loaded))
-                ClipboardHistory::Clear();
-            clipboard_history_loaded = true;
-            ClipboardMonitor::Sync(g_clipboard_history_enabled);
-        }
-        g_language_bar_enabled = tbl["language_bar"]["enabled"].value_or(true);
-        g_language_bar_show_ime_mode = tbl["language_bar"]["show_ime_mode"].value_or(true);
-        g_language_bar_show_double_single_byte = tbl["language_bar"]["show_double_single_byte"].value_or(true);
-        g_language_bar_show_punctuation = tbl["language_bar"]["show_punctuation"].value_or(true);
         g_dr_dict_enabled.store(tbl["dr_dict"]["enabled"].value_or(false), std::memory_order_relaxed);
         g_dr_dict_lookup_candidate_hotkey.store(tbl["dr_dict"]["lookup_candidate_ctrl_shift_enter"].value_or(false),
                                                 std::memory_order_relaxed);
@@ -877,8 +615,6 @@ bool LoadImeConfig()
             };
             const std::string mode = tbl["frequency_adjustment"]["mode"].value_or(std::string("promote"));
             g_frequency_adjustment.mode = valid_mode(mode) ? mode : "promote";
-            const std::string wubi_mode = tbl["frequency_adjustment"]["wubi_mode"].value_or(std::string("disabled"));
-            g_frequency_adjustment.wubi_mode = valid_mode(wubi_mode) ? wubi_mode : "disabled";
             const int trigger = tbl["frequency_adjustment"]["trigger_count"].value_or(1);
             const int step = tbl["frequency_adjustment"]["linear_step"].value_or(1);
             g_frequency_adjustment.trigger_count = trigger >= 1 && trigger <= 10 ? trigger : 1;
@@ -906,8 +642,6 @@ bool LoadImeConfig()
                 tbl["appearance"]["candidate_window_preedit_style"].value_or(std::string("pinyin"));
             g_candidate_window_preedit_style = preedit_style == "empty" ? "empty" : "pinyin";
         }
-        g_candidate_window_preedit_shuangpin_quanpin =
-            tbl["appearance"]["candidate_window_preedit_shuangpin_quanpin"].value_or(false);
         g_candidate_fixed_badge = tbl["appearance"]["candidate_fixed_badge"].value_or(true);
         {
             // 非法样式一律回退到默认徽标，避免手改配置后出现无法删除的畸形标记
@@ -926,7 +660,6 @@ bool LoadImeConfig()
             g_settings_window_linger = IsValidSettingsWindowLinger(linger) ? linger : "off";
         }
         g_settings_launch_animation = tbl["appearance"]["settings_launch_animation"].value_or(true);
-        g_auto_download_update = tbl["appearance"]["auto_download_update"].value_or(false);
         {
             const std::string theme_mode = tbl["appearance"]["theme_mode"].value_or(std::string("system"));
             if (theme_mode == "light" || theme_mode == "system" || theme_mode == "auto")
@@ -944,15 +677,11 @@ bool LoadImeConfig()
         g_theme_ftb = normalize_surface(tbl["appearance"]["theme_ftb"].value_or(std::string("follow")));
         g_theme_menu = normalize_surface(tbl["appearance"]["theme_menu"].value_or(std::string("follow")));
         g_theme_emoji = normalize_surface(tbl["appearance"]["theme_emoji"].value_or(std::string("follow")));
-        g_theme_screen_keyboard =
-            normalize_surface(tbl["appearance"]["theme_screen_keyboard"].value_or(std::string("follow")));
-        g_theme_handwriting = normalize_surface(tbl["appearance"]["theme_handwriting"].value_or(std::string("follow")));
         g_theme_voice = normalize_surface(tbl["appearance"]["theme_voice"].value_or(std::string("follow")));
         {
             const std::string tsf_preedit_style = tbl["appearance"]["tsf_preedit_style"].value_or(
                 tbl["input"]["tsf_preedit_style"].value_or(std::string("raw")));
             g_tsf_preedit_style = GlobalSettings::normalizeTsfPreeditStyle(tsf_preedit_style);
-            g_tsf_preedit_shuangpin_quanpin = tbl["appearance"]["tsf_preedit_shuangpin_quanpin"].value_or(false);
             RefreshEffectiveTsfPreeditStyle();
         }
         // Parse into a local and publish it in one step, so readers never observe half-rewritten strings or maps.
@@ -1160,60 +889,6 @@ bool LoadImeConfig()
         g_ai_assistant.prompt = g_ai_assistant.prompt_id == "custom_2"   ? g_ai_assistant.prompt_custom_2
                                 : g_ai_assistant.prompt_id == "custom_3" ? g_ai_assistant.prompt_custom_3
                                                                          : g_ai_assistant.prompt_custom_1;
-        g_tencent_tmt.enabled = tbl["tencent_tmt"]["enabled"].value_or(false);
-        g_tencent_tmt.secret_id = tbl["tencent_tmt"]["secret_id"].value_or(std::string());
-        g_tencent_tmt.secret_key = tbl["tencent_tmt"]["secret_key"].value_or(std::string());
-        g_tencent_tmt.region = tbl["tencent_tmt"]["region"].value_or(std::string("ap-guangzhou"));
-        if (g_tencent_tmt.region.empty())
-            g_tencent_tmt.region = "ap-guangzhou";
-        g_tencent_tmt.target_language = tbl["tencent_tmt"]["target_language"].value_or(std::string("en"));
-        if (!IsValidTranslationTargetLanguage(g_tencent_tmt.target_language))
-            g_tencent_tmt.target_language = "en";
-        g_aliyun_mt.enabled = tbl["aliyun_mt"]["enabled"].value_or(false);
-        g_aliyun_mt.secret_id = tbl["aliyun_mt"]["secret_id"].value_or(std::string());
-        g_aliyun_mt.secret_key = tbl["aliyun_mt"]["secret_key"].value_or(std::string());
-        g_custom_translation.enabled = tbl["custom_translation"]["enabled"].value_or(false);
-        g_custom_translation.endpoint = tbl["custom_translation"]["endpoint"].value_or(std::string());
-        g_custom_translation.api_key = tbl["custom_translation"]["api_key"].value_or(std::string());
-        g_niutrans.enabled = tbl["niutrans"]["enabled"].value_or(false);
-        g_niutrans.app_id = tbl["niutrans"]["app_id"].value_or(std::string());
-        g_niutrans.apikey = tbl["niutrans"]["apikey"].value_or(std::string());
-        g_bilibili_translate.model = BilibiliTranslation::NormalizeModel(
-            tbl["bilibili_translate"]["model"].value_or(std::string(BilibiliTranslation::kDefaultModel)));
-        // [translation].provider 是唯一来源；旧配置缺这个键时从各提供方的 enabled 布尔推导，
-        // 再把布尔按 provider 归一，保证旧版读回时选择不丢。
-        g_translation_english_target_language =
-            tbl["translation"]["english_target_language"].value_or(std::string("zh"));
-        if (!IsValidEnglishTranslationTargetLanguage(g_translation_english_target_language))
-            g_translation_english_target_language = "zh";
-        g_translation_provider = tbl["translation"]["provider"].value_or(std::string());
-        if (IsValidTranslationProvider(g_translation_provider))
-        {
-            // 用户在设置页明确选过，腾讯云的旧门禁跟着选择走。
-            g_tencent_tmt.enabled = g_translation_provider == "tencent";
-        }
-        else
-        {
-            // 推导出腾讯云时保留 tencent_tmt.enabled 原值：旧版要它为 true 才会发请求，
-            // 升级不能替用户把候选词发给腾讯云。
-            if (g_niutrans.enabled)
-                g_translation_provider = "niutrans";
-            else if (g_aliyun_mt.enabled)
-                g_translation_provider = "aliyun";
-            else if (g_custom_translation.enabled)
-                g_translation_provider = "custom";
-            else
-                g_translation_provider = "tencent";
-        }
-        g_niutrans.enabled = g_translation_provider == "niutrans";
-        g_aliyun_mt.enabled = g_translation_provider == "aliyun";
-        g_custom_translation.enabled = g_translation_provider == "custom";
-        // 英文候选单独选的服务；没有（拆分之前的配置）就跟中文候选用同一家。
-        g_translation_english_provider = tbl["translation"]["english_provider"].value_or(std::string());
-        g_translation_english_provider_explicit = IsValidTranslationProvider(g_translation_english_provider);
-        if (!g_translation_english_provider_explicit)
-            g_translation_english_provider = g_translation_provider;
-        PublishTranslationConfig();
         {
             NetworkProxyConfig proxy;
             proxy.mode = tbl["network"]["proxy_mode"].value_or(std::string("system"));
@@ -1340,18 +1015,6 @@ void MigrateLegacyVoiceInputConfig()
 
 namespace ime_config_detail
 {
-SchemeType ParseScheme(const std::string &value)
-{
-    if (value == "quanpin")
-    {
-        return SchemeType::Quanpin;
-    }
-    if (value == "wubi")
-    {
-        return SchemeType::Wubi;
-    }
-    return SchemeType::Shuangpin;
-}
 } // namespace ime_config_detail
 
 void InvalidateImeConfigWriteTime()
@@ -1362,7 +1025,6 @@ void InvalidateImeConfigWriteTime()
 
 void InitImeConfig()
 {
-    g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
     // Build the path from the wide accessor: std::filesystem::path(std::string) decodes with the
     // system ANSI code page, which corrupts a non-ASCII (e.g. Chinese) user profile path on a
     // non-UTF-8 ACP machine and makes every config read/write fail ("设置保存失败").

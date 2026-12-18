@@ -39,21 +39,6 @@ bool SetConfiguredCandidateFont(const std::string &font)
     return true;
 }
 
-const std::string &GetConfiguredCandidateEnglishFont()
-{
-    return g_candidate_english_font;
-}
-
-bool SetConfiguredCandidateEnglishFont(const std::string &font)
-{
-    if (font.empty() || font.size() > 64)
-        return false;
-    if (!WriteConfiguredValue("appearance", "english_font", EscapeTomlBasicString(font)))
-        return false;
-    g_candidate_english_font = font;
-    return true;
-}
-
 const std::string &GetConfiguredCandidateDefaultFont()
 {
     return g_candidate_default_font;
@@ -334,21 +319,6 @@ bool SetConfiguredCandidateWindowPreeditStyle(const std::string &style)
     return true;
 }
 
-bool GetConfiguredCandidateWindowPreeditShuangpinQuanpin()
-{
-    return g_candidate_window_preedit_shuangpin_quanpin;
-}
-
-bool SetConfiguredCandidateWindowPreeditShuangpinQuanpin(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_preedit_shuangpin_quanpin", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_preedit_shuangpin_quanpin = enabled;
-    return true;
-}
-
 bool GetConfiguredCandidateFixedBadge()
 {
     return g_candidate_fixed_badge;
@@ -436,17 +406,3 @@ bool SetConfiguredSettingsLaunchAnimation(bool enabled)
     return true;
 }
 
-bool GetConfiguredAutoDownloadUpdate()
-{
-    return g_auto_download_update;
-}
-
-bool SetConfiguredAutoDownloadUpdate(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "auto_download_update", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_auto_download_update = enabled;
-    return true;
-}

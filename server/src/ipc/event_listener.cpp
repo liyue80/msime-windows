@@ -1,5 +1,4 @@
 #include "event_listener.h"
-#include "engine/contracts/temporary_japanese_input.h"
 #include <Windows.h>
 #include <debugapi.h>
 #include <ioapiset.h>
@@ -30,13 +29,9 @@
 #include "window/caret_state_indicator_policy.h"
 #include "utils/ime_utils.h"
 #include "cloud/cloud_ime.h"
-#include "cloud/cloud_translation.h"
 #include "ai/ai_assistant.h"
-#include "english/english_ime.h"
 #include "config/ime_config.h"
-#include "engine/contracts/date_time_input.h"
 #include "engine/contracts/uiless_page.h"
-#include "engine/contracts/v_mode_input.h"
 #include "conversion/chinese_converter.h"
 #include "conversion/traditional_spelling_index.h"
 #include "log/candidate_diag_log.h"
@@ -49,18 +44,6 @@ using namespace event_listener_detail;
 
 namespace event_listener_detail
 {
-bool g_quick_phrase_triggered = false;
-bool g_radical_mode_triggered = false;
-bool g_date_time_mode_triggered = false;
-bool g_emoji_mode_triggered = false;
-bool g_kaomoji_mode_triggered = false;
-bool g_symbol_mode_triggered = false;
-bool g_jianpin_mode_triggered = false;
-bool g_y_mode_triggered = false;
-bool g_r_mode_triggered = false;
-std::shared_ptr<IInputSession> g_r_mode_original_session;
-std::shared_ptr<IInputSession> g_language_cycle_parked_session;
-bool g_english_input_mode = false;
 } // namespace event_listener_detail
 
 namespace
@@ -80,51 +63,10 @@ std::atomic<std::uint64_t> g_candidate_ui_interaction_generation{0};
 
 namespace event_listener_detail
 {
-std::unordered_map<std::string, CandidateTranslationGloss> g_candidate_translation_glosses;
-std::string g_candidate_translation_signature;
-std::unordered_map<std::string, std::string> g_candidate_phonetics;
-std::string g_candidate_phonetics_request;
 
 // 副候选框：Ctrl+Enter 在高亮候选有多条译义时，把候选框整个换成那几条译义，让空格/
 // 数字键像选普通候选一样选一条上屏。输入串一个字都没动，所以退出这个子模式时把原来的
 // items / 页码 / 高亮位原样放回去就行，不需要重新查词。
-bool g_translation_candidates_active = false;
-bool g_date_time_page_active = false;
-std::string g_date_time_page_keyword;
-std::vector<WordItem> g_translation_saved_items;
-int g_translation_saved_page_index = 0;
-int g_translation_saved_selected_index = 0;
-bool g_translation_saved_selection_started = false;
-
-std::string TranslationTargetLanguage(EnglishIme::TranslationDirection direction)
-{
-    return direction == EnglishIme::TranslationDirection::EnglishToChinese
-               ? GetConfiguredTranslation()->english_target_language
-               : GetConfiguredTencentTmt().target_language;
-}
-
-std::string TranslationIdentity(const EnglishIme::TranslationQuery &query)
-{
-    return TranslationTargetLanguage(query.direction) + ":" +
-           (query.direction == EnglishIme::TranslationDirection::EnglishToChinese ? "e:" : "z:") + query.key;
-}
-
-bool CandidateTranslationsEnabledFor(EnglishIme::TranslationDirection direction)
-{
-    return direction == EnglishIme::TranslationDirection::EnglishToChinese
-               ? GetConfiguredEnglishCandidateTranslationsEnabled()
-               : GetConfiguredCandidateTranslationsEnabled();
-}
-
-bool AnyCandidateTranslationsEnabled()
-{
-    return GetConfiguredCandidateTranslationsEnabled() || GetConfiguredEnglishCandidateTranslationsEnabled();
-}
-
-bool IsCandidateSubPageActive()
-{
-    return g_translation_candidates_active || g_date_time_page_active;
-}
 
 void LatchCandidateUiInteraction()
 {
@@ -140,7 +82,7 @@ void LatchCandidateUiInteraction()
 
 bool CanMergeAsyncCandidates()
 {
-    return !IsCandidateSubPageActive() && !Global::candidate_ui.selection_started;
+    return !Global::candidate_ui.selection_started;
 }
 
 bool IsUiLessMode()
@@ -172,9 +114,6 @@ void ApplyUiLessFromPacket(const FanyImeNamedpipeData &pipe_data)
 
     if (!wasUiLess && IsUiLessMode())
     {
-        g_candidate_translation_signature.clear();
-        g_candidate_translation_glosses.clear();
-        EnglishIme::ClearTranslations();
         // A prior non-UILess session may have left the candidate HWND visible;
         // hide it immediately when the host takes over drawing.
         ::is_global_wnd_cand_shown = false;
@@ -199,19 +138,10 @@ void ApplyUiLessFromPacket(const FanyImeNamedpipeData &pipe_data)
 // input (no match becomes the raw fallback) and that answer requests its own
 // show, so the placeholder is never worth painting. Set by PrepareCandidateList
 // for each dedicated query, cleared when its answer is applied.
-bool g_dedicated_english_answer_pending = false;
 } // namespace event_listener_detail
 
 namespace
 {
-bool IsDedicatedEnglishAnswerPending()
-{
-    // ApplyEnglishCandidates refuses answers in these states, so nothing
-    // would ever release the show.
-    return g_dedicated_english_answer_pending && !GlobalIme::composition.creating_word.active &&
-           !IsCandidateSubPageActive();
-}
-
 class CandidatePageSurface : public FanyImeIpc::CandidatePages::SurfacePort
 {
   public:
@@ -229,12 +159,6 @@ class CandidatePageSurface : public FanyImeIpc::CandidatePages::SurfacePort
         if (IsUiLessMode() || !::global_hwnd)
         {
             CAND_DIAG_LOGF(L"show request skipped uiless={} hwnd_present={}", IsUiLessMode(), ::global_hwnd != nullptr);
-            return;
-        }
-        if (IsDedicatedEnglishAnswerPending())
-        {
-            CAND_DIAG_LOGF(L"show request deferred to english query raw_units={}",
-                           GlobalIme::composition.raw_input_with_cases.size());
             return;
         }
         bool expected = false;
@@ -298,12 +222,6 @@ void RequestShowCandidateWindowDeferred()
     {
         CAND_DIAG_LOGF(L"async show request skipped uiless={} hwnd_present={} session={}", IsUiLessMode(),
                        ::global_hwnd != nullptr, g_inputSession != nullptr);
-        return;
-    }
-    if (IsDedicatedEnglishAnswerPending())
-    {
-        CAND_DIAG_LOGF(L"async show request deferred to english query raw_units={}",
-                       GlobalIme::composition.raw_input_with_cases.size());
         return;
     }
     if (!g_inputSession || g_inputSession->get_pinyin_sequence_with_cases().empty() ||
@@ -421,119 +339,23 @@ void HideCandidateWindowAndDropItems()
 
 namespace event_listener_detail
 {
-bool IsQuickPhraseCompositionActive(const std::string &raw)
-{
-    return g_quick_phrase_triggered && !raw.empty() && raw.front() == 'K';
-}
-
 // U 模式：Shift+U 唤醒后整段组合都归它，和 K 模式一样只看唤醒标记与首字符。串里混进的撇号、
 // 大写字母等照常进 raw（TSF 的按键缓冲同样收下它们，两侧才不会错位），只是查不出候选；
 // 判据若要求其余全是 a-z，这种串就会掉回普通拼音路径。
-bool IsRadicalCompositionActive(const std::string &raw)
-{
-    return FanyImeIpc::IsRadicalComposition(g_radical_mode_triggered, raw);
-}
-
 // T 后面是小写唤醒词，或者以数字开头的指定日期时间（形状见 engine/contracts/date_time_input.h）。后者
 // 不再看其余字符：字母键照常进输入串，T2024a 仍算 T 模式，只是没有候选。
-bool IsDateTimeCompositionActive(const std::string &raw)
-{
-    if (!g_date_time_mode_triggered || raw.empty() || raw.front() != 'T')
-        return false;
-    return FanyImeDateTimeInput::IsSpecificBody(raw.data() + 1, raw.size() - 1) ||
-           std::all_of(raw.begin() + 1, raw.end(), [](unsigned char ch) { return ch >= 'a' && ch <= 'z'; });
-}
-
-bool IsEmojiCompositionActive(const std::string &raw)
-{
-    return g_emoji_mode_triggered && !raw.empty() && raw.front() == 'E' &&
-           std::all_of(raw.begin() + 1, raw.end(), [](unsigned char ch) {
-               return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '\'';
-           });
-}
-
-bool IsKaomojiCompositionActive(const std::string &raw)
-{
-    return g_kaomoji_mode_triggered && !raw.empty() && raw.front() == 'M' &&
-           std::all_of(raw.begin() + 1, raw.end(), [](unsigned char ch) {
-               return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '\'';
-           });
-}
-
 // S 模式：符号编码只有字母（万象分组码与 codex 符号名），大写按小写查。
-bool IsSymbolCompositionActive(const std::string &raw)
-{
-    return g_symbol_mode_triggered && !raw.empty() && raw.front() == 'S' &&
-           std::all_of(raw.begin() + 1, raw.end(),
-                       [](unsigned char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'); });
-}
-
-bool IsJianpinCompositionActive(const std::string &raw)
-{
-    return g_jianpin_mode_triggered && !raw.empty() && raw.front() == 'J';
-}
-
-bool IsYModeCompositionActive(const std::string &raw)
-{
-    return g_y_mode_triggered && !raw.empty() && raw.front() == 'Y' &&
-           std::all_of(raw.begin() + 1, raw.end(),
-                       [](unsigned char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'); });
-}
-
-bool IsYModeInput(const std::string &raw)
-{
-    return IsYModeCompositionActive(raw) && raw.size() > 1;
-}
-
-FanyImeVModeInput::Trigger CurrentVModeTrigger()
-{
-    return FanyImeVModeInput::TriggerFromPayload(FormatVModeWorkerPayload().front());
-}
-
 // V 模式没有单独的触发标记：V（全拼还有 v）后面紧跟数字或左括号就是，和 TSF 用同一条规则
 // （engine/contracts/v_mode_input.h），所以小写 v 开头的 vip 仍是普通输入。
-bool IsVModeCompositionActive(const std::string &raw)
-{
-    return FanyImeVModeInput::IsComposition(raw.data(), raw.size(), CurrentVModeTrigger());
-}
-
-void ClearSpecialModeTriggers()
-{
-    g_quick_phrase_triggered = false;
-    g_radical_mode_triggered = false;
-    g_date_time_mode_triggered = false;
-    g_emoji_mode_triggered = false;
-    g_kaomoji_mode_triggered = false;
-    g_symbol_mode_triggered = false;
-    g_jianpin_mode_triggered = false;
-    g_y_mode_triggered = false;
-    g_r_mode_triggered = false;
-}
-
 // True whenever a K/U/T/E/M/S/J/Y special-mode composition is in progress, even when the
 // typed text is not yet a complete keyword/letter sequence. Such input must never
 // be interpreted as normal pinyin.
-bool IsSpecialModeCompositionActive(const std::string &raw)
-{
-    return IsQuickPhraseCompositionActive(raw) || IsRadicalCompositionActive(raw) || IsDateTimeCompositionActive(raw) ||
-           IsEmojiCompositionActive(raw) || IsKaomojiCompositionActive(raw) || IsSymbolCompositionActive(raw) ||
-           IsJianpinCompositionActive(raw) || IsYModeCompositionActive(raw) || IsVModeCompositionActive(raw);
-}
-
-bool IsWubiLiteralComposition(const std::string &raw)
-{
-    // T 模式按触发标记认，不按 IsDateTimeCompositionActive 的形状认：模式里敲了主体不收的键
-    // （TdatE），组合只是不再出日期，里面的字母仍然不是要上屏的五笔码（tdat）。
-    return (g_date_time_mode_triggered && !raw.empty() && raw.front() == 'T') || IsVModeCompositionActive(raw);
-}
 } // namespace event_listener_detail
 
 namespace
 {
 std::mutex g_async_request_mutex;
 uint64_t g_cloud_generation = 0;
-uint64_t g_english_generation = 0;
-uint64_t g_mixed_generation = 0;
 uint64_t g_ai_generation = 0;
 AsyncRequestOrigin g_cloud_request_origin;
 AsyncRequestOrigin g_english_request_origin;
@@ -548,7 +370,6 @@ uint64_t g_ai_context_activation_epoch = 0;
 bool g_ai_sensitive_field = false;
 std::mutex g_status_snapshot_mutex;
 int g_latest_status_snapshot = -1;
-bool g_latest_english_input_mode = false;
 } // namespace
 
 namespace event_listener_detail
@@ -617,32 +438,10 @@ void PublishStatusSnapshotValue(int packed_state)
 
 namespace
 {
-void PublishEnglishInputModeValue(bool enabled)
-{
-    std::lock_guard lock(g_status_snapshot_mutex);
-    g_latest_english_input_mode = enabled;
-    const bool has_window = g_status_snapshot_window && IsWindow(g_status_snapshot_window);
-    if (has_window)
-    {
-        PostMessage(g_status_snapshot_window, UPDATE_FTB_ENGLISH_INPUT_MODE, enabled ? 1 : 0, 0);
-    }
-}
 } // namespace
 
 namespace event_listener_detail
 {
-void SetEnglishInputMode(bool enabled)
-{
-    if (g_english_input_mode == enabled)
-    {
-        return;
-    }
-    g_english_input_mode = enabled;
-    PublishEnglishInputModeValue(enabled);
-    BroadcastToTsfWorkerThreadViaNamedpipe(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged,
-                                           FanyNamedPipe::TemporaryJapanesePolicyPayload());
-}
-
 void RememberClientStatusSnapshot(uint64_t client_id, int packed_state)
 {
     if (client_id == 0)
@@ -683,8 +482,7 @@ void UpdateCloudInput(const std::string &input, uint64_t client_id, uint64_t act
 {
     std::lock_guard lock(g_async_request_mutex);
     const std::string effective_input = GetConfiguredCloudCandidatesEnabled() ? input : std::string{};
-    const bool japanese = g_inputSession && g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji;
-    CloudIme::OnInputChanged(effective_input, japanese);
+    CloudIme::OnInputChanged(effective_input, false);
     ++g_cloud_generation;
     g_cloud_request_origin = effective_input.empty()
                                  ? AsyncRequestOrigin{}
@@ -693,27 +491,6 @@ void UpdateCloudInput(const std::string &input, uint64_t client_id, uint64_t act
         g_cloud_request_origin.engine_query = g_inputSession->online_query();
 }
 
-void UpdateEnglishInput(const std::string &input, uint64_t client_id, uint64_t activation_epoch, bool dedicated_mode)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    const size_t mixed_min_prefix =
-        dedicated_mode ? size_t{1} : static_cast<size_t>(GetConfiguredEnglishMixedInputMinChars());
-    EnglishIme::OnInputChanged(input, dedicated_mode, mixed_min_prefix);
-    ++g_english_generation;
-    g_english_request_origin = input.empty()
-                                   ? AsyncRequestOrigin{}
-                                   : AsyncRequestOrigin{client_id, activation_epoch, g_english_generation, input};
-}
-
-void UpdateMixedInput(MixedCandidates::Request request, uint64_t client_id, uint64_t activation_epoch)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    const std::string input = request.input;
-    MixedCandidates::OnInputChanged(std::move(request));
-    ++g_mixed_generation;
-    g_mixed_request_origin = input.empty() ? AsyncRequestOrigin{}
-                                           : AsyncRequestOrigin{client_id, activation_epoch, g_mixed_generation, input};
-}
 } // namespace event_listener_detail
 
 namespace
@@ -736,9 +513,8 @@ void UpdateAiInput(const std::string &identity, uint64_t client_id, uint64_t act
     std::lock_guard lock(g_async_request_mutex);
     const AiAssistantConfig config = GetConfiguredAiAssistant();
     const bool usable = config.enabled && g_inputSession &&
-                        (g_inputSession->current_scheme_type() == SchemeType::Quanpin ||
-                         g_inputSession->current_scheme_type() == SchemeType::Shuangpin) &&
-                        g_inputSession->is_all_complete_pure_pinyin() && !g_inputSession->has_active_helpcode() &&
+                        g_inputSession->current_scheme_type() == SchemeType::Quanpin &&
+                        g_inputSession->is_all_complete_pure_pinyin() &&
                         !identity.empty() && !g_ai_sensitive_field;
     (void)0;
     AiAssistant::Request request;
@@ -801,8 +577,7 @@ namespace
 {
 bool ShouldConvertCandidateTextIn(const std::string &character_set, bool radical_candidate_list)
 {
-    const bool japanese_scheme = g_inputSession && g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji;
-    return FanyImeIpc::ShouldConvertCandidateTextToTraditional(character_set == "traditional", japanese_scheme,
+    return FanyImeIpc::ShouldConvertCandidateTextToTraditional(character_set == "traditional", false,
                                                                radical_candidate_list);
 }
 
@@ -830,25 +605,17 @@ std::string CandidateTextForOutput(const std::string &text)
     return ToTraditionalText(text);
 }
 
-bool IsRadicalCandidateListActive()
-{
-    return g_inputSession &&
-           FanyImeIpc::IsRadicalCandidateList(/*radical_mode_triggered=*/g_radical_mode_triggered,
-                                              /*translation_page_active=*/g_translation_candidates_active,
-                                              /*raw=*/g_inputSession->get_pinyin_sequence_with_cases());
-}
-
 const std::string &ShownCandidateCharacterSet()
 {
     // 主列表按记下的字形展开过写法，显示与上屏要用同一个字形，所以读记下的值。
     // 译文页、日期页的项没有展开过写法，切换字形时也不换写法（见 RespellCandidatesForCharacterSetChange），
     // 读当前配置才能让这一页跟着切换后的字形显示。
-    return IsCandidateSubPageActive() ? GetConfiguredCharacterSet() : FanyNamedPipe::CandidateListCharacterSet();
+    return FanyNamedPipe::CandidateListCharacterSet();
 }
 
 std::string CandidateOutputText(const WordItem &item)
 {
-    const bool convert = ShouldConvertCandidateTextIn(ShownCandidateCharacterSet(), IsRadicalCandidateListActive());
+    const bool convert = ShouldConvertCandidateTextIn(ShownCandidateCharacterSet(), false);
     return FanyImeIpc::CandidateOutputTextFor(item, convert, ToTraditionalText);
 }
 
@@ -867,7 +634,7 @@ std::int64_t SteadyClockMilliseconds()
 
 std::vector<WordItem> WithTraditionalVariantsFor(std::vector<WordItem> items, const std::string &character_set)
 {
-    if (!ShouldConvertCandidateTextIn(character_set, IsRadicalCandidateListActive()))
+    if (!ShouldConvertCandidateTextIn(character_set, false))
         return items;
     return FanyImeIpc::ExpandTraditionalVariants(
         std::move(items), ChineseConverter::OpenCcTraditionalSpellingIndex(), ChineseConverter::UserTraditionalRegion(),
@@ -905,17 +672,13 @@ FanyImeIpc::ChosenText CreatingWordChosenText()
 FanyImeIpc::CandidateSpellingSettings CandidateListSpellingSettings()
 {
     return {ChineseConverter::OpenCcTraditionalSpellingIndex(), ChineseConverter::UserTraditionalRegion(),
-            FanyNamedPipe::CandidateListCharacterSet() == "traditional",
-            g_inputSession ? g_inputSession->current_scheme_type() : SchemeType::Quanpin,
-            IsRadicalCandidateListActive()};
+            FanyNamedPipe::CandidateListCharacterSet() == "traditional"};
 }
 
 FanyImeIpc::VariantChoiceScope CurrentVariantChoiceScope(const WordItem &item)
 {
-    const bool japanese_scheme =
-        item.scheme == SchemeType::JapaneseRomaji ||
-        (g_inputSession && g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji);
-    return {ShownCandidateCharacterSet() == "traditional", japanese_scheme, IsRadicalCandidateListActive()};
+    (void)item;
+    return {ShownCandidateCharacterSet() == "traditional"};
 }
 
 WordItem WithFirstTraditionalSpelling(WordItem item)
@@ -952,30 +715,6 @@ void AppendAiContext(const std::string &committed_word)
         g_inputSession->set_rescoring_context(g_ai_context);
 }
 
-void SyncShuangpinPreeditForms()
-{
-    auto &composition = GlobalIme::composition;
-    composition.shuangpin_raw_segmentation.clear();
-    composition.shuangpin_quanpin_segmentation.clear();
-    composition.shuangpin_forms_source.clear();
-    // 只有 segmented_pinyin 就是双拼会话自己的切分时才换成全拼：特殊模式、英文模式和 R 模式都会把它
-    // 改写成按键原串，那些组合里的字母不是双拼编码。
-    if (!g_inputSession || g_inputSession->current_scheme_type() != SchemeType::Shuangpin || g_english_input_mode ||
-        g_r_mode_triggered || IsSpecialModeCompositionActive(composition.raw_input_with_cases) ||
-        composition.segmented_pinyin != g_inputSession->get_pinyin_segmentation_with_cases())
-    {
-        return;
-    }
-    auto forms = g_inputSession->get_shuangpin_preedit_forms();
-    if (forms.quanpin.empty())
-    {
-        return;
-    }
-    composition.shuangpin_raw_segmentation = std::move(forms.raw);
-    composition.shuangpin_quanpin_segmentation = std::move(forms.quanpin);
-    composition.shuangpin_forms_source = composition.segmented_pinyin;
-}
-
 std::wstring BuildCreateWordPipePayload(const std::string &remaining_raw_input_with_cases,
                                         const std::string &current_output_text)
 {
@@ -1007,23 +746,6 @@ void NoteCandidatePageVisibility(bool visible)
     event_listener_detail::NoteCandidatePageVisibility(visible);
 }
 
-FanyImeTemporaryJapanese::Policy TemporaryJapanesePolicy()
-{
-    // Keep the underlying Chinese scheme available to TSF's queued language-cycle projection.
-    const auto scheme = GetConfiguredInputScheme();
-    const bool allowed =
-        GetConfiguredRModeEnabled() && (scheme == SchemeType::Quanpin || scheme == SchemeType::Shuangpin);
-    std::lock_guard lock(g_status_snapshot_mutex);
-    return static_cast<FanyImeTemporaryJapanese::Policy>(
-        (allowed ? FanyImeTemporaryJapanese::Allowed : 0) |
-        (g_latest_english_input_mode ? FanyImeTemporaryJapanese::EnglishCandidates : 0));
-}
-
-std::wstring TemporaryJapanesePolicyPayload()
-{
-    return std::wstring(1, FanyImeTemporaryJapanese::ToPayload(TemporaryJapanesePolicy()));
-}
-
 void CancelCloudCandidateRequest()
 {
     UpdateCloudInput("");
@@ -1036,10 +758,6 @@ void RegisterStatusSnapshotWindow(HWND toolbar_window)
     if (g_latest_status_snapshot >= 0 && g_status_snapshot_window && IsWindow(g_status_snapshot_window))
     {
         PostMessage(g_status_snapshot_window, UPDATE_FTB_STATUS, g_latest_status_snapshot, 0);
-    }
-    if (g_status_snapshot_window && IsWindow(g_status_snapshot_window))
-    {
-        PostMessage(g_status_snapshot_window, UPDATE_FTB_ENGLISH_INPUT_MODE, g_latest_english_input_mode ? 1 : 0, 0);
     }
 }
 
@@ -1126,34 +844,11 @@ void PushUiLessCandidatesToOwner()
 
 void ClearState()
 {
-    const auto r_mode_original_session = g_r_mode_original_session;
     ResetRescoreRequeryBudget();
-    ClearSpecialModeTriggers();
     ClearCandidateUiOwner();
     UpdateCloudInput("");
-    UpdateEnglishInput("");
-    g_dedicated_english_answer_pending = false;
-    // The gloss cache survives the composition: the next one starts from the
-    // same common words, and its first frame should already carry them.
-    g_candidate_translation_signature.clear();
-    g_translation_candidates_active = false;
-    g_date_time_page_active = false;
-    g_date_time_page_keyword.clear();
-    g_translation_saved_items.clear();
-    g_translation_saved_page_index = 0;
-    g_translation_saved_selected_index = 0;
-    g_translation_saved_selection_started = false;
-    EnglishIme::ClearTranslations();
-    CloudTranslation::Clear();
-    UpdateMixedInput({});
     UpdateAiInput("");
-    /* Clear dict engine state */
     g_inputSession->reset_state();
-    if (r_mode_original_session)
-    {
-        g_inputSession = r_mode_original_session;
-        g_r_mode_original_session.reset();
-    }
     /* 造词的状态也要清理 */
     GlobalIme::composition.clear();
     HideCandidateWindowAndDropItems();

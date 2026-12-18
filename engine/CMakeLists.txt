@@ -27,10 +27,8 @@ endif()
 get_target_property(METASEQUOIA_IME_SPDLOG_INCLUDE_DIRS spdlog::spdlog_header_only INTERFACE_INCLUDE_DIRECTORIES)
 
 set(METASEQUOIA_IME_ENGINE_SOURCES
-    common/helpcode_utils.cpp
     common/string_utils.cpp
     core/session.cpp
-    core/candidate_queries.cpp
     core/punctuation_policy.cpp
     core/runtime_paths.cpp
     core/pinyin_decoder.cpp
@@ -39,30 +37,11 @@ set(METASEQUOIA_IME_ENGINE_SOURCES
     core/input_session_composition.cpp
     core/input_session_editing.cpp
     core/input_session_candidates.cpp
-    direct_helpcode/direct_lattice.cpp
-    direct_helpcode/direct_resolver.cpp
-    direct_helpcode/spelling_graph.cpp
-    english/english_dictionary.cpp
-    english/english_spelling.cpp
-    japanese/japanese_matrix_search.cpp
-    japanese/japanese_sentence_decoder.cpp
-    japanese/romaji_converter.cpp
-    local_modes/date_time_query.cpp
-    local_modes/emoji_query.cpp
-    local_modes/jianpin_query.cpp
-    local_modes/kaomoji_query.cpp
-    local_modes/local_database.cpp
-    local_modes/quick_phrase_query.cpp
-    local_modes/radical_query.cpp
-    local_modes/symbol_query.cpp
-    local_modes/v_mode_query.cpp
     neural/sentence_model.cpp
     neural/neural_decoder.cpp
     neural/rescore_worker.cpp
-    providers/japanese_candidate_provider.cpp
     providers/pinyin_candidate_provider.cpp
     providers/provider_registry.cpp
-    providers/wubi_candidate_provider.cpp
     quanpin/engine.cpp
     quanpin/latin_words.cpp
     quanpin/prefix_completion.cpp
@@ -71,17 +50,7 @@ set(METASEQUOIA_IME_ENGINE_SOURCES
     quanpin/quanpin_utils.cpp
     quanpin/lattice_rerank.cpp
     quanpin/word_lattice.cpp
-    schemes/japanese_romaji_scheme.cpp
     schemes/quanpin_scheme.cpp
-    schemes/shuangpin_scheme.cpp
-    schemes/wubi_scheme.cpp
-    shuangpin/engine.cpp
-    shuangpin/shuangpin_custom_profile.cpp
-    shuangpin/shuangpin_dictionary.cpp
-    shuangpin/shuangpin_profile.cpp
-    shuangpin/shuangpin_latin_words.cpp
-    shuangpin/shuangpin_query.cpp
-    shuangpin/shuangpin_utils.cpp
     user_dictionary/user_dictionary_journal.cpp
     user_dictionary/personal_dictionary.cpp
     user_dictionary/dictionary_state.cpp

@@ -4,7 +4,6 @@
 #include "engine/core/fuzzy_pinyin_options.h"
 #include "engine/core/prefix_completion_options.h"
 #include "engine/core/scheme_type.h"
-#include "engine/shuangpin/shuangpin_profile.h"
 #include "engine/contracts/input_state_shortcuts.h"
 #include <toml++/toml.h>
 #include <filesystem>
@@ -151,78 +150,21 @@ struct AiAssistantConfig
 候选按推荐程度降序排列，数量不超过指定上限；没有合理结果时返回空数组。)PROMPT";
 };
 
-struct TencentTmtConfig
-{
-    bool enabled = false;
-    std::string secret_id;
-    std::string secret_key;
-    std::string region = "ap-guangzhou";
-    // Language shown beside Chinese candidates. Tencent TMT language codes:
-    // en / fr / ja / es / ru / de / ko / th / vi / it.
-    std::string target_language = "en";
-};
 
-struct AliyunMtConfig
-{
-    bool enabled = false;
-    // 键名沿用 secret_id / secret_key，才会被 IsCredentialKey 加密保存。
-    std::string secret_id;
-    std::string secret_key;
-};
 
-struct CustomTranslationConfig
-{
-    bool enabled = false;
-    // Full URL of a DeepLX-compatible POST endpoint.
-    std::string endpoint;
-    // Optional bearer token used by private or protected deployments.
-    std::string api_key;
-};
 
-struct NiuTransConfig
-{
-    bool enabled = false;
-    // 控制台->API应用 中的应用唯一标识与 apikey。
-    std::string app_id;
-    std::string apikey;
-};
+
+
+
+
 
 // [bilibili_translate] 段：哔哩哔哩 Index-Translate 免费接口，不需要凭据，只选模型。
-struct BilibiliTranslateConfig
-{
-    std::string model = "Index-Translate-2B";
-};
+
 
 // 候选词翻译读取的整份配置快照。provider 来自 [translation].provider，旧配置没有这个键时由
-// [tencent_tmt]/[aliyun_mt]/[custom_translation]/[niutrans] 的 enabled 布尔在加载时推导；其余字段是各提供方
 // 配置的副本，ai 复用 AI 辅助当前服务商。配置加载和相关设置写入后整份替换，翻译 worker 与
 // 候选线程只读快照，不直接读会被重载改写的各段全局字符串。
-struct TranslationConfig
-{
-    // tencent | aliyun | niutrans | custom | ai | bilibili
-    std::string provider = "tencent";
-    // 英文候选（英文候选模式与中文里混输的英文）译成的语种，来自 [translation].english_target_language：
-    // zh / fr / ja / es / ru / de / ko / th / vi / it。中文候选的目标语种仍是 tencent.target_language。
-    std::string english_target_language = "zh";
-    // 英文候选用的在线翻译服务，来自 [translation].english_provider，取值同 provider。配置里没有或不合法时
-    // 跟着 provider 走（english_provider_explicit 为假，腾讯云的旧门禁也跟着中文那边）。
-    std::string english_provider = "tencent";
-    bool english_provider_explicit = false;
-    TencentTmtConfig tencent;
-    AliyunMtConfig aliyun;
-    CustomTranslationConfig custom;
-    NiuTransConfig niutrans;
-    BilibiliTranslateConfig bilibili;
-    struct Ai
-    {
-        std::string provider;
-        std::string endpoint;
-        std::string token;
-        std::string model;
-        // 从 [ai_assistant].json_mode 带过来，翻译请求与 AI 联想用同一条策略。
-        std::string json_mode = "auto";
-    } ai;
-};
+
 
 // [network] 段：云输入、模型下载、AI、翻译、语音等所有出站请求共用的代理设置。
 struct NetworkProxyConfig
@@ -234,9 +176,6 @@ struct NetworkProxyConfig
 struct FrequencyAdjustmentConfig
 {
     std::string mode = "promote"; // disabled | pin | halve | linear | promote
-    // 五笔候选单独的调频方式，取值同 mode，默认关闭：五笔靠固定码序盲打，选一次就挪位置会打乱记忆。
-    // trigger_count 与 linear_step 两边共用。
-    std::string wubi_mode = "disabled";
     int trigger_count = 1;
     int linear_step = 1;
 };
@@ -266,7 +205,6 @@ void InitImeConfig();
 void InvalidateImeConfigWriteTime();
 void NotifyImeServerConfigChanged();
 void NotifyImeServerCandidateSkinRefresh();
-void NotifyImeServerInputSchemeChanged();
 // 请求输入法后台进程重启（由 Watchdog 拉起）。返回是否成功送达。
 bool NotifyImeServerRestart();
 // 请求输入法后台进程以 stop exit code 退出（Watchdog 一起退出）。导入备份前用。
@@ -282,8 +220,6 @@ int GetConfiguredCandidatePageSize();
 bool SetConfiguredCandidatePageSize(int page_size);
 const std::string &GetConfiguredCandidateFont();
 bool SetConfiguredCandidateFont(const std::string &font);
-const std::string &GetConfiguredCandidateEnglishFont();
-bool SetConfiguredCandidateEnglishFont(const std::string &font);
 const std::string &GetConfiguredCandidateDefaultFont();
 const std::vector<std::string> &GetConfiguredCandidateFallbackFonts();
 bool SetConfiguredCandidateFallbackFonts(const std::vector<std::string> &fonts);
@@ -311,21 +247,6 @@ const std::vector<std::string> &GetSystemFontFamilies();
 // Resolve a GDI/legacy face name (for example "Family W03") to the
 // typographic family name Chromium expects in CSS. Returns the input on failure.
 std::string ResolveSystemFontFamilyForCss(const std::string &font);
-SchemeType GetConfiguredInputScheme();
-// The Chinese scheme is preserved while Japanese mode is active.
-SchemeType GetConfiguredActiveInputScheme();
-std::string GetConfiguredInputSchemeName();
-bool SetConfiguredInputScheme(const std::string &scheme);
-const std::string &GetConfiguredInputMode();
-bool SetConfiguredInputMode(const std::string &mode);
-bool GetConfiguredTrilingualCycleEnabled();
-bool SetConfiguredTrilingualCycleEnabled(bool enabled);
-// Runtime language during cycling; the saved preference remains GetConfiguredInputMode().
-const std::string &GetActiveInputMode();
-// Changes memory only. The key handler applies the session and publishes in request order.
-bool SetActiveInputMode(const std::string &mode);
-const std::string &GetConfiguredJapaneseSchema();
-bool SetConfiguredJapaneseSchema(const std::string &schema);
 const std::string &GetConfiguredCharacterSet();
 bool SetConfiguredCharacterSet(const std::string &character_set);
 bool GetConfiguredCharacterSetShortcutEnabled();
@@ -358,148 +279,16 @@ inline FanyImeInputStateShortcuts::Values InputStateShortcutViews(const InputSta
 }
 const InputStateShortcutValues &GetConfiguredInputStateShortcuts();
 bool SetConfiguredInputStateShortcut(std::size_t index, const std::string &binding);
-const std::string &GetConfiguredShuangpinSchema();
-// 当前双拼方案是否把 ing 放在分号键上（微软、搜狗、紫光），此时分号在音节第二位是输入键。
-bool IsConfiguredShuangpinSemicolonFinal();
-// 内置方案名，或 custom/<文件名> 形式的自定义方案；自定义方案要能解析通过才会写入。
-bool SetConfiguredShuangpinSchema(const std::string &schema);
 // 用户放在 <数据目录>/shuangpin/custom/*.toml 的自定义双拼，每次调用都重新扫描和解析。
 // 解析失败的文件也列出来，error 写明原因，设置页据此把它显示成不可选。
-struct CustomShuangpinSchemaInfo
-{
-    std::string schema;
-    std::string name;
-    std::string name_en;
-    std::string error;
-};
-std::vector<CustomShuangpinSchemaInfo> GetCustomShuangpinSchemas();
-// UTF-8 path of the folder GetCustomShuangpinSchemas scans.
-std::string GetCustomShuangpinDirectory();
+
 // 把一份自定义双拼 TOML 文本解析成 profile（profile.name 取 schema）。errors 为空才算成功。
-struct ParsedCustomShuangpin
-{
-    std::string name;
-    std::string name_en;
-    ShuangpinProfile profile;
-    std::vector<std::string> errors;
-};
-ParsedCustomShuangpin ParseCustomShuangpinSchema(const std::string &toml_text, const std::string &schema);
-const std::string &GetConfiguredWubiSchema();
-bool SetConfiguredWubiSchema(const std::string &schema);
-// 五笔拼音混输：独立开关，同一串字母同时给五笔码表和全拼。
-bool GetConfiguredWubiMixedPinyin();
-bool SetConfiguredWubiMixedPinyin(bool enabled);
-// 混输时在拼音候选后显示该词的五笔全码（学五笔用），只影响候选窗注解。
-bool GetConfiguredWubiCodeHint();
-bool SetConfiguredWubiCodeHint(bool enabled);
+
 // 造词时 Esc 只清未选拼音、保留已选词（小狼毫风格）；关闭时 Esc 直接整体取消。
 bool GetConfiguredEscapeKeepsSelectedWord();
 bool SetConfiguredEscapeKeepsSelectedWord(bool enabled);
-bool GetConfiguredEnterLearnsEnglishWord();
-bool SetConfiguredEnterLearnsEnglishWord(bool enabled);
-bool GetConfiguredEnglishCommitWithSpace();
-bool SetConfiguredEnglishCommitWithSpace(bool enabled);
-// 五笔 z 键角色："off" | "wildcard"。混输已拆成独立开关，这里只剩通配两态。
-const std::string &GetConfiguredWubiZMode();
-bool SetConfiguredWubiZMode(const std::string &mode);
-// 四码唯一时第四键落下即上屏。关闭后候选窗停留，与顶字开关互不依赖。
-bool GetConfiguredWubiFourCodeAutoCommit();
-bool SetConfiguredWubiFourCodeAutoCommit(bool enabled);
-// 完整四码后再敲字母时上屏首选并把字母留作下一组合开头。关闭只在混输开启时生效
-// （字母并入混输串）；混输关闭时字母无处容纳，仍按顶字上屏，保证多敲的键不丢。
-bool GetConfiguredWubiFifthCodeTopCommit();
-bool SetConfiguredWubiFifthCodeTopCommit(bool enabled);
-const std::string &GetConfiguredShuangpinPreeditMode();
 const std::string &GetConfiguredTsfPreeditStyle();
 bool SetConfiguredTsfPreeditStyle(const std::string &style);
-// 双拼方案下行内预编辑显示转换后的全拼：原始按键样式不带分词符号，拼音分词样式带。
-// 开启后原始按键样式在双拼下由 Server 回包驱动，TSF 实际收到的样式见 GlobalSettings。
-bool GetConfiguredTsfPreeditShuangpinQuanpin();
-bool SetConfiguredTsfPreeditShuangpinQuanpin(bool enabled);
-bool GetConfiguredShuangpinHelpcodeEnabled();
-bool SetConfiguredShuangpinHelpcodeEnabled(bool enabled);
-// 双拼末尾辅助码直接触发（helpcode.shuangpin_helpcode_direct，默认开）：按输入形状认辅码。关掉后改由引导键
-// 触发（间接），触发键见下。
-bool GetConfiguredShuangpinHelpcodeDirect();
-bool SetConfiguredShuangpinHelpcodeDirect(bool enabled);
-// 双拼末尾辅助码（间接）的触发键，可多选：反引号（helpcode.shuangpin_helpcode_trigger_backtick，默认关）、
-// 分号（..._semicolon，默认开）和大写字母（..._uppercase，默认关）。取消不掉最后一个（返回 false）。与句中
-// 辅助码的触发键互斥：勾上一边的某个键会取消另一边的同一个键，哪怕那是另一边最后一个键。
-bool GetConfiguredShuangpinHelpcodeTriggerBacktick();
-bool SetConfiguredShuangpinHelpcodeTriggerBacktick(bool enabled);
-bool GetConfiguredShuangpinHelpcodeTriggerSemicolon();
-bool SetConfiguredShuangpinHelpcodeTriggerSemicolon(bool enabled);
-bool GetConfiguredShuangpinHelpcodeTriggerUppercase();
-bool SetConfiguredShuangpinHelpcodeTriggerUppercase(bool enabled);
-// 字符 ch（'`' 或 ';'）此刻是不是一个生效的末尾辅助码（间接）触发键：双拼辅助码开着、关着直接、没开直接
-// 辅助码、勾了这个键，且句中辅助码没占着它（手改配置两边都勾时句中辅助码优先）。
-bool IsConfiguredEndHelpcodeTrigger(wchar_t ch);
-// 末尾辅助码（间接）的大写触发此刻是否生效，条件同上。
-bool IsConfiguredEndHelpcodeUppercaseTrigger();
-// EndHelpcodeTriggersChanged 的载荷（FanyImeEndHelpcode::PayloadFor）：当前方案是双拼时上面三项生效的位。
-std::wstring FormatEndHelpcodeTriggersWorkerPayload();
-// 双拼句中辅助码（helpcode.shuangpin_mid_sentence_helpcode），默认关闭。
-bool GetConfiguredShuangpinMidSentenceHelpcodeEnabled();
-bool SetConfiguredShuangpinMidSentenceHelpcodeEnabled(bool enabled);
-// 句中辅助码的触发键，可多选：反引号（helpcode.shuangpin_mid_sentence_helpcode_backtick，默认开）
-// 和分号（helpcode.shuangpin_mid_sentence_helpcode_semicolon，默认关）。与末尾辅助码（间接）的触发键互斥，
-// 规则同 SetConfiguredShuangpinHelpcodeTriggerBacktick。
-bool GetConfiguredShuangpinMidSentenceHelpcodeBacktick();
-bool SetConfiguredShuangpinMidSentenceHelpcodeBacktick(bool enabled);
-bool GetConfiguredShuangpinMidSentenceHelpcodeSemicolon();
-bool SetConfiguredShuangpinMidSentenceHelpcodeSemicolon(bool enabled);
-// 第三种触发：完整音节后的大写字母（helpcode.shuangpin_mid_sentence_helpcode_uppercase，默认关），相当于
-// 「反引号 + 这个字母」，第二码仍要大写。规则见 engine/contracts/mid_sentence_helpcode.h。
-bool GetConfiguredShuangpinMidSentenceHelpcodeUppercase();
-bool SetConfiguredShuangpinMidSentenceHelpcodeUppercase(bool enabled);
-// 大写触发此刻是否生效：句中辅助码开着、勾了大写、没开直接辅助码。
-bool IsConfiguredMidSentenceHelpcodeUppercaseTrigger();
-// MidSentenceHelpcodeUppercaseChanged 的载荷："1" 表示大写触发生效且当前方案是双拼。
-std::wstring FormatMidSentenceHelpcodeUppercaseWorkerPayload();
-// 字符 ch（'`' 或 ';'）此刻是不是一个开着的句中辅助码触发键：总开关开着且勾了这个键。
-bool IsConfiguredMidSentenceHelpcodeTrigger(wchar_t ch);
-// MidSentenceHelpcodeChanged 的载荷："1" 表示开关开着、勾了反引号且当前方案是双拼。
-std::wstring FormatMidSentenceHelpcodeWorkerPayload();
-// MidSentenceHelpcodeSemicolonChanged 的载荷：同上，换成分号。
-std::wstring FormatMidSentenceHelpcodeSemicolonWorkerPayload();
-// 双拼直接辅助码（helpcode.shuangpin_direct_helpcode，万象式，不要引导键），默认关闭。开着时句中辅助码的
-// 触发键一律不生效（IsConfiguredMidSentenceHelpcodeTrigger 返回 false），末尾单码/双码辅助也让位给它。
-bool GetConfiguredShuangpinDirectHelpcodeEnabled();
-bool SetConfiguredShuangpinDirectHelpcodeEnabled(bool enabled);
-// 直接辅助码在句中用什么结束四码，可多选、至少留一个：补 /（helpcode.shuangpin_direct_helpcode_slash，默认开）
-// 和第二位辅码大写（helpcode.shuangpin_direct_helpcode_uppercase，默认关）。
-bool GetConfiguredShuangpinDirectHelpcodeSlash();
-bool SetConfiguredShuangpinDirectHelpcodeSlash(bool enabled);
-bool GetConfiguredShuangpinDirectHelpcodeUppercase();
-bool SetConfiguredShuangpinDirectHelpcodeUppercase(bool enabled);
-// DirectHelpcodeChanged 的载荷（FanyImeDirectHelpcode::PayloadFor）："0" 表示开关关着或当前方案不是双拼，
-// "1" 开着且勾了 /，"2" 开着但没勾 /。
-std::wstring FormatDirectHelpcodeWorkerPayload();
-// 直接辅助码下用 ; 进入末尾辅助码（helpcode.shuangpin_direct_helpcode_end_trigger，默认关），规则见
-// FanyImeDirectHelpcode::AcceptsEndTriggerAt。
-bool GetConfiguredShuangpinDirectHelpcodeEndTrigger();
-bool SetConfiguredShuangpinDirectHelpcodeEndTrigger(bool enabled);
-// 此刻是否生效：直接辅助码和这个开关都开着，且当前方案是双拼。引导键是末尾辅助码设置里勾了的反引号、分号。
-bool IsConfiguredDirectHelpcodeEndTriggerActive();
-// 字符 ch（'`' 或 ';'）此刻是不是直接辅助码下进入末尾辅助码的引导键：上面生效，且末尾辅助码设置里勾了这个键。
-bool IsConfiguredDirectHelpcodeEndTriggerKey(wchar_t ch);
-// DirectHelpcodeEndTriggerChanged 的载荷（FanyImeEndHelpcode::PayloadFor，不带大写位）：此刻生效的引导键。
-std::wstring FormatDirectHelpcodeEndTriggerWorkerPayload();
-const std::string &GetConfiguredShuangpinHelpcodeSchema();
-bool SetConfiguredShuangpinHelpcodeSchema(const std::string &schema);
-bool GetConfiguredQuanpinHelpcodeEnabled();
-bool SetConfiguredQuanpinHelpcodeEnabled(bool enabled);
-// 翻页键触发辅助码（helpcode.paging_helpcode_*，默认都关），按翻页键分组各一个开关，group 取
-// FanyImePagingHelpcode::kMinusEqual 等单个分组位。与末尾、句中、直接辅助码的触发方式独立，可以同时开着。
-bool GetConfiguredPagingHelpcodeGroup(unsigned group);
-bool SetConfiguredPagingHelpcodeGroup(unsigned group, bool enabled);
-// 此刻生效的分组：开关开着、这一组翻页键本身也开着（general.paging_*），且当前方案有辅码可筛（双拼开着双拼
-// 辅助码或直接辅助码，全拼开着全拼辅助码）。其余方案为 0。
-unsigned GetConfiguredPagingHelpcodeActiveGroups();
-// 虚拟键 virtual_key 是不是此刻生效的触发翻页键。
-bool IsConfiguredPagingHelpcodeKey(unsigned virtual_key);
-// PagingHelpcodeKeysChanged 的载荷（FanyImePagingHelpcode::PayloadFor）：上面生效的分组。
-std::wstring FormatPagingHelpcodeWorkerPayload();
 bool GetConfiguredQuanpinAutocorrectTransposition();
 bool SetConfiguredQuanpinAutocorrectTransposition(bool enabled);
 bool GetConfiguredQuanpinAutocorrectNeighbor();
@@ -529,25 +318,9 @@ metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinOptions();
 metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinRuleStates();
 // key is the config key without section, e.g. "fuzzy_n_l"; unknown keys return false.
 bool SetConfiguredFuzzyPinyinRule(const std::string &key, bool enabled);
-const std::string &GetConfiguredQuanpinHelpcodeSchema();
-bool SetConfiguredQuanpinHelpcodeSchema(const std::string &schema);
 // User helpcode tables under <data>/helpcodes/custom, rescanned on every call so a file dropped
 // there shows up the next time the settings page asks. Names fall back to the file stem.
-struct CustomHelpcodeSchemaInfo
-{
-    std::string schema;
-    std::string name;
-    std::string name_en;
-};
-std::vector<CustomHelpcodeSchemaInfo> GetCustomHelpcodeSchemas();
-// UTF-8 path of the folder GetCustomHelpcodeSchemas scans.
-std::string GetCustomHelpcodeDirectory();
-bool GetConfiguredShowShuangpinHelpcodeInCandidateWindow();
-bool SetConfiguredShowShuangpinHelpcodeInCandidateWindow(bool enabled);
-// 双拼候选此刻是否带辅码提示：勾了显示，且末尾、句中（引导键或直接）任意一种辅助码开着。
-bool IsConfiguredShuangpinHelpcodeHintShown();
-bool GetConfiguredShowQuanpinHelpcodeInCandidateWindow();
-bool SetConfiguredShowQuanpinHelpcodeInCandidateWindow(bool enabled);
+
 bool GetConfiguredFloatingToolbarEnabled();
 bool SetConfiguredFloatingToolbarEnabled(bool enabled);
 bool GetConfiguredCaretStateIndicatorEnabled();
@@ -565,7 +338,6 @@ struct FloatingToolbarItemsConfig
     bool punctuation = true;
     bool character_set = true;
     bool emoji = true;
-    bool screen_keyboard = false;
     bool settings = true;
 };
 const FloatingToolbarItemsConfig &GetConfiguredFloatingToolbarItems();
@@ -586,40 +358,6 @@ bool SetConfiguredFloatingToolbarAutoHideDelay(int seconds);
 // sit flush with a screen edge; the shadow margin may hang off the screen.
 bool GetConfiguredFloatingToolbarShadow();
 bool SetConfiguredFloatingToolbarShadow(bool enabled);
-bool GetConfiguredEnglishCandidatesEnabled();
-bool SetConfiguredEnglishCandidatesEnabled(bool enabled);
-// 中文候选的译文（译成 tencent_tmt.target_language）。
-bool GetConfiguredCandidateTranslationsEnabled();
-bool SetConfiguredCandidateTranslationsEnabled(bool enabled);
-// 英文候选的译文（英文候选模式与中文里混输的英文，译成 translation.english_target_language）。
-bool GetConfiguredEnglishCandidateTranslationsEnabled();
-bool SetConfiguredEnglishCandidateTranslationsEnabled(bool enabled);
-bool GetConfiguredCandidateTranslationShowPos();
-bool SetConfiguredCandidateTranslationShowPos(bool show);
-bool GetConfiguredCandidateTranslationSingleSense();
-bool SetConfiguredCandidateTranslationSingleSense(bool single);
-// 英文候选（含中文候选里混输的英文）译文的显示方式，与上面中文候选那一套分开设。
-bool GetConfiguredEnglishCandidateTranslationShowPos();
-bool SetConfiguredEnglishCandidateTranslationShowPos(bool show);
-bool GetConfiguredEnglishCandidateTranslationSingleSense();
-bool SetConfiguredEnglishCandidateTranslationSingleSense(bool single);
-// 音标（english.db 的 en_ipa，由 CMUdict 转写）：中文候选那边只在目标语种是英语时生效，
-// 标的是英文译文的音标；英文候选那边标候选词本身的音标，不依赖英文候选翻译开关。
-bool GetConfiguredCandidateTranslationPhonetics();
-bool SetConfiguredCandidateTranslationPhonetics(bool show);
-bool GetConfiguredEnglishCandidatePhonetics();
-bool SetConfiguredEnglishCandidatePhonetics(bool show);
-int GetConfiguredEnglishMixedInputMinChars();
-bool SetConfiguredEnglishMixedInputMinChars(int min_chars);
-int GetConfiguredEnglishMixedInputFirstPageCount();
-bool SetConfiguredEnglishMixedInputFirstPageCount(int count);
-bool GetConfiguredEmojiMixedInputEnabled();
-bool SetConfiguredEmojiMixedInputEnabled(bool enabled);
-bool GetConfiguredKaomojiMixedInputEnabled();
-bool SetConfiguredKaomojiMixedInputEnabled(bool enabled);
-// 全拼/双拼里输入恰好等于某个符号编码（alpha、szq、xl）时，把符号混进候选。
-bool GetConfiguredSymbolMixedInputEnabled();
-bool SetConfiguredSymbolMixedInputEnabled(bool enabled);
 bool GetConfiguredCloudCandidatesEnabled();
 bool SetConfiguredCloudCandidatesEnabled(bool enabled);
 // 整句候选来源与去重补位开关（[association] 段），默认全关。
@@ -655,62 +393,13 @@ double GetConfiguredAssocSentenceCollocationPenalty();
 double GetConfiguredAssocSentenceCollocationNonPenalty();
 double GetConfiguredAssocSentenceCollocationWeakPenalty();
 double GetConfiguredAssocSentenceCollocationRearPenalty();
-// Shift+U 部件拆字反查（U 模式）。
-bool GetConfiguredRadicalModeEnabled();
-bool SetConfiguredRadicalModeEnabled(bool enabled);
-// Shift+K 快捷短语模式。
-bool GetConfiguredQuickPhraseEnabled();
-bool SetConfiguredQuickPhraseEnabled(bool enabled);
-// 全拼/双拼里把编码精确匹配的快捷短语混进候选，与 K 模式各自开关。
-bool GetConfiguredQuickPhraseCandidatesEnabled();
-bool SetConfiguredQuickPhraseCandidatesEnabled(bool enabled);
-// 快捷短语参与调频：关掉后快捷短语组固定在首位，选择也不再学习。
-bool GetConfiguredQuickPhraseFrequencyEnabled();
-bool SetConfiguredQuickPhraseFrequencyEnabled(bool enabled);
 // 候选混输总开关：关掉后英文、emoji、颜文字、快捷短语、日期时间都不再混进候选，各自的开关值保留。
-bool GetConfiguredMixedCandidatesEnabled();
-bool SetConfiguredMixedCandidatesEnabled(bool enabled);
-// 全拼/双拼里输入 rq / sj / xq 等唤醒词时，把当前日期、时间、星期混进候选。
-bool GetConfiguredDateTimeCandidatesEnabled();
-bool SetConfiguredDateTimeCandidatesEnabled(bool enabled);
-// 日期时间混入候选时，第三位的「📅日期」入口：选中后候选框换成全部日期格式。依附 date_time_candidates。
-bool GetConfiguredDateTimeMenuEnabled();
-bool SetConfiguredDateTimeMenuEnabled(bool enabled);
-bool GetConfiguredDateTimeModeEnabled();
-bool SetConfiguredDateTimeModeEnabled(bool enabled);
-bool GetConfiguredEmojiModeEnabled();
-bool SetConfiguredEmojiModeEnabled(bool enabled);
-bool GetConfiguredKaomojiModeEnabled();
-bool SetConfiguredKaomojiModeEnabled(bool enabled);
-// Shift+S 符号快捷输入模式。
-bool GetConfiguredSymbolModeEnabled();
-bool SetConfiguredSymbolModeEnabled(bool enabled);
-bool GetConfiguredJianpinModeEnabled();
-bool SetConfiguredJianpinModeEnabled(bool enabled);
-bool GetConfiguredYModeEnabled();
-bool SetConfiguredYModeEnabled(bool enabled);
-bool GetConfiguredRModeEnabled();
-bool SetConfiguredRModeEnabled(bool enabled);
-// V 模式：数字转中文、算式计算。双拼按大写 V 触发，全拼大小写 V 都可以，规则见
-// engine/contracts/v_mode_input.h。
-bool GetConfiguredVModeEnabled();
-bool SetConfiguredVModeEnabled(bool enabled);
-// VModeChanged 的载荷："0" 关着或不是全拼/双拼/五笔，"1" 双拼或五笔（只认大写 V），
-// "2" 全拼（V、v 都认）。
-std::wstring FormatVModeWorkerPayload();
-bool GetConfiguredClipboardHistoryEnabled();
-bool SetConfiguredClipboardHistoryEnabled(bool enabled);
-bool GetConfiguredLanguageBarEnabled();
-bool SetConfiguredLanguageBarEnabled(bool enabled);
-bool GetConfiguredLanguageBarShowImeMode();
-bool SetConfiguredLanguageBarShowImeMode(bool enabled);
-bool GetConfiguredLanguageBarShowDoubleSingleByte();
-bool SetConfiguredLanguageBarShowDoubleSingleByte(bool enabled);
-bool GetConfiguredLanguageBarShowPunctuation();
-bool SetConfiguredLanguageBarShowPunctuation(bool enabled);
 // DR Dict 词典联动（[dr_dict]）。enabled 是总开关，管候选右键菜单的「查词典」；两个快捷键各自另有开关，
 // 总开关关着时它们也不生效（GetConfiguredDrDictLookup*Hotkey 已经把总开关算进去了）。
 bool GetConfiguredDrDictEnabled();
+bool GetConfiguredDrDictEnglishPopupSwitch();
+bool SetConfiguredDrDictEnglishPopup(bool enabled);
+bool GetConfiguredDrDictEnglishPopup();
 bool SetConfiguredDrDictEnabled(bool enabled);
 bool GetConfiguredDrDictLookupCandidateHotkeySwitch();
 bool SetConfiguredDrDictLookupCandidateHotkey(bool enabled);
@@ -718,11 +407,6 @@ bool GetConfiguredDrDictLookupPreeditHotkeySwitch();
 bool SetConfiguredDrDictLookupPreeditHotkey(bool enabled);
 bool GetConfiguredDrDictLookupCandidateHotkey();
 bool GetConfiguredDrDictLookupPreeditHotkey();
-// 英文候选模式里把 DR Dict 弹窗停靠在候选窗旁，显示高亮候选的词典释义；开关本身与总开关合起来的结果
-// 分开取，同上。
-bool GetConfiguredDrDictEnglishPopupSwitch();
-bool SetConfiguredDrDictEnglishPopup(bool enabled);
-bool GetConfiguredDrDictEnglishPopup();
 bool GetConfiguredPagingMinusEqualEnabled();
 bool SetConfiguredPagingMinusEqualEnabled(bool enabled);
 bool GetConfiguredPagingCommaPeriodEnabled();
@@ -817,18 +501,12 @@ bool SetConfiguredSettingsWindowLinger(const std::string &linger);
 // 设置窗口的齿轮启动画面，出厂开启。
 bool GetConfiguredSettingsLaunchAnimation();
 bool SetConfiguredSettingsLaunchAnimation(bool enabled);
-// 发现新版本时由后台自动下载安装包并校验 SHA256，出厂关闭。
-bool GetConfiguredAutoDownloadUpdate();
-bool SetConfiguredAutoDownloadUpdate(bool enabled);
 // "fluent" | "wechat" | "wechat_scroll" | "graphite" | "willow_green" | "autumn_osmanthus" | "microsoft"
 // — candidate-window and floating-toolbar skin.
 const std::string &GetConfiguredCandidateSkin();
 bool SetConfiguredCandidateSkin(const std::string &skin);
 const std::string &GetConfiguredCandidateWindowPreeditStyle();
 bool SetConfiguredCandidateWindowPreeditStyle(const std::string &style);
-// 双拼方案下候选窗预编辑显示转换后的全拼分词。
-bool GetConfiguredCandidateWindowPreeditShuangpinQuanpin();
-bool SetConfiguredCandidateWindowPreeditShuangpinQuanpin(bool enabled);
 const std::string &GetConfiguredThemeMode();
 bool SetConfiguredThemeMode(const std::string &mode);
 const std::string &GetConfiguredThemeSettings();
@@ -841,10 +519,6 @@ const std::string &GetConfiguredThemeMenu();
 bool SetConfiguredThemeMenu(const std::string &theme);
 const std::string &GetConfiguredThemeEmoji();
 bool SetConfiguredThemeEmoji(const std::string &theme);
-const std::string &GetConfiguredThemeScreenKeyboard();
-bool SetConfiguredThemeScreenKeyboard(const std::string &theme);
-const std::string &GetConfiguredThemeHandwriting();
-bool SetConfiguredThemeHandwriting(const std::string &theme);
 const std::string &GetConfiguredThemeVoice();
 bool SetConfiguredThemeVoice(const std::string &theme);
 // Resolve effective "dark" / "light" for a surface override ("follow" | "dark" | "light").
@@ -860,25 +534,6 @@ const AiAssistantConfig &GetConfiguredAiAssistant();
 // keeps the active provider valid (falls back to the first entry when it disappeared) and
 // re-resolves the active endpoint/model/token.
 bool SetAiAssistantProviders(const std::vector<AiAssistant::AiProvider> &entries);
-const TencentTmtConfig &GetConfiguredTencentTmt();
-bool SetConfiguredTencentTmtString(const std::string &key, const std::string &value);
-const CustomTranslationConfig &GetConfiguredCustomTranslation();
-bool SetConfiguredCustomTranslationBool(const std::string &key, bool value);
-bool SetConfiguredCustomTranslationString(const std::string &key, const std::string &value);
-const AliyunMtConfig &GetConfiguredAliyunMt();
-bool SetConfiguredAliyunMtBool(const std::string &key, bool value);
-bool SetConfiguredAliyunMtString(const std::string &key, const std::string &value);
-const NiuTransConfig &GetConfiguredNiuTrans();
-bool SetConfiguredNiuTransBool(const std::string &key, bool value);
-bool SetConfiguredNiuTransString(const std::string &key, const std::string &value);
-const BilibiliTranslateConfig &GetConfiguredBilibiliTranslate();
-bool SetConfiguredBilibiliTranslateString(const std::string &key, const std::string &value);
-bool IsValidTranslationProvider(const std::string &provider);
-// 英文候选可选的目标语种：中文，加上中文候选可选的除英语外的那些。
-bool IsValidEnglishTranslationTargetLanguage(const std::string &language);
-std::shared_ptr<const TranslationConfig> GetConfiguredTranslation();
-// key 为 provider、english_provider 或 english_target_language。
-bool SetConfiguredTranslationString(const std::string &key, const std::string &value);
 // Snapshot by value: download threads and the cloud worker read it while the settings host rewrites it.
 NetworkProxyConfig GetConfiguredNetworkProxy();
 bool SetConfiguredNetworkString(const std::string &key, const std::string &value);

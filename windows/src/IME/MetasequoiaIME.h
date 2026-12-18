@@ -300,7 +300,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _ClearCreatingWordState();
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, std::wstring_view text,
                               bool requireConfirmedWrite = false, _Out_opt_ bool *written = nullptr);
-    HRESULT _HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
     HRESULT _HandleCommitCandidateAndContinue(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
     HRESULT _HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
     HRESULT _HandleCommitVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
@@ -651,7 +650,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keyState, WCHAR wch);
     // 翻页键触发辅助码：按投影出的缓冲把翻页后紧跟的字母、删短末尾段的退格改成交给 Server 改写的键
     // （FUNCTION_SERVER_COMPOSITION_REWRITE），并按这颗键更新 _pagingHelpcodeHint。每颗进队列的键调一次。
-    _KEYSTROKE_STATE _ResolvePagingHelpcodeKeyState(UINT code, WCHAR wch, const _KEYSTROKE_STATE &keyState);
     void _ApplyDeferredPreservedKeyProjection(REFGUID preservedKey);
     bool _ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam,
                                   _In_opt_ const WCHAR *translatedWch, _In_opt_ const UINT *modifiersDown,
@@ -1000,18 +998,12 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     uint64_t _nextDeferredKeyReplayToken;
     bool _deferredKeyProjectionValid;
     bool _deferredProjectedImeOpen;
-    bool _deferredProjectedJapaneseMode;
-    std::atomic<FanyImeTemporaryJapanese::Policy> _temporaryJapanesePolicy{0};
-    FanyImeTemporaryJapanese::Policy _deferredProjectedTemporaryJapanesePolicy = 0;
     bool _deferredProjectedPunctuationOpen;
     bool _deferredProjectedDoubleSingleByteOpen;
     size_t _deferredProjectedInputLength;
     std::wstring _deferredProjectedRawInput;
     size_t _deferredProjectedCaret;
     bool _deferredProjectedCandidateActive;
-    // 翻页键触发辅助码：按进入队列的顺序，上一颗交给 Server 的键是不是生效分组里的翻页键（高亮上下移动不改它）。
-    // 只是预判：紧跟的字母照它交给 Server 决定，进不进辅助码以 Server 的回复为准，所以猜多了只多一次同步往返。
-    bool _pagingHelpcodeHint = false;
     uint64_t _deferredKeyFocusGeneration;
     bool _deferredKeyDrainPosted;
     bool _serverUnavailableFallbackActive;

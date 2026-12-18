@@ -28,7 +28,6 @@ struct KeyedQueryItem
 enum class QuerySource
 {
     Quanpin,
-    Shuangpin,
 };
 
 struct QueryResultEntry

@@ -195,15 +195,6 @@ void ShowHostWindowCloaked(HWND hwnd)
 void ApplyConfiguredInputScheme()
 {
     FanyNamedPipe::EnqueueReloadInputSessionTask();
-    UpdateFtbInputModeState(GetActiveInputMode() == "japanese" ? 1 : 0);
-    BroadcastConfiguredInputModeState();
-}
-
-void ApplyConfiguredShuangpinSchema()
-{
-    FanyNamedPipe::EnqueueReloadInputSessionTask();
-    BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::MicrosoftShuangpinChanged,
-                                           IsConfiguredShuangpinSemicolonFinal() ? L"1" : L"0");
 }
 
 LRESULT RegisterCandidateWindowMessage()

@@ -28,9 +28,7 @@
 #include "../Utils/PerfTimer.h"
 #include <chrono>
 #include "../../../engine/contracts/ipc_negotiation.h"
-#include "../../../engine/contracts/mid_sentence_helpcode.h"
 #include "KeyEventSinkInternal.h"
-#include "TemporaryJapaneseKeyPolicy.h"
 
 using namespace key_event_sink_detail;
 
@@ -43,8 +41,6 @@ constexpr size_t MAX_DEFERRED_KEY_DOWN_COUNT = static_cast<size_t>(MAX_PINYIN_LE
 struct DeferredShadowState
 {
     bool imeOpen = false;
-    bool japaneseMode = false;
-    FanyImeTemporaryJapanese::Policy temporaryJapanesePolicy = 0;
     bool punctuationOpen = false;
     bool doubleSingleByteOpen = false;
     size_t inputLength = 0;
@@ -89,12 +85,6 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
     switch (keyState.Function)
     {
     case FUNCTION_INPUT:
-        shadow.caret =
-            FanyImeTemporaryJapanese::ClampCaret(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
-                                                 shadow.rawInput.data(), shadow.rawInput.size(), shadow.caret);
-        // 和真正加入按键缓冲时一样，分号触发的句中辅助码记成反引号，末尾辅助码的触发键记成 kEndMarker。
-        wch = CCompositionProcessorEngine::NormalizeMidSentenceHelpcodeTrigger(wch, shadow.rawInput.data(),
-                                                                               shadow.rawInput.size(), shadow.caret);
         if (shadow.rawInput.size() < MAX_PINYIN_LENGTH && wch != L'\0')
         {
             const bool duplicateSeparator =
@@ -118,8 +108,7 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         break;
     case FUNCTION_BACKSPACE: {
         shadow.caret = min(shadow.caret, shadow.rawInput.size());
-        if (FanyImeTemporaryJapanese::CanBackspace(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
-                                                   shadow.rawInput.data(), shadow.rawInput.size(), shadow.caret))
+        if (shadow.caret > 0)
         {
             shadow.rawInput.erase(shadow.caret - 1, 1);
             --shadow.caret;
@@ -153,38 +142,12 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         // commits and ends the composition rather than merely opening a list.
         clearComposition();
         break;
-    case FUNCTION_CYCLE_INPUT_MODE: {
-        shadow.temporaryJapanesePolicy = FanyImeTemporaryJapanese::LeaveEnglish(shadow.temporaryJapanesePolicy);
-        const auto destination = FanyImeTrilingualInput::Next(shadow.imeOpen, shadow.japaneseMode);
-        const bool wasImeOpen = shadow.imeOpen;
-        shadow.imeOpen = destination != FanyImeTrilingualInput::Mode::English;
-        if (shadow.imeOpen)
-        {
-            shadow.japaneseMode = destination == FanyImeTrilingualInput::Mode::Japanese;
-        }
-        // CN -> JP leaves OPENCLOSE unchanged, so its compartment callback
-        // does not reset a user's punctuation choice either.
-        if (shadow.imeOpen != wasImeOpen)
-        {
-            shadow.punctuationOpen = Global::ResolveFollowedPunctuationOpen(shadow.imeOpen) != FALSE;
-        }
-        clearComposition();
-        break;
-    }
-    case FUNCTION_TOGGLE_ENGLISH_CANDIDATES:
-        shadow.temporaryJapanesePolicy = FanyImeTemporaryJapanese::ToggleEnglish(shadow.temporaryJapanesePolicy);
-        clearComposition();
-        break;
     case FUNCTION_CANCEL:
         clearComposition();
         break;
     case FUNCTION_MOVE_LEFT:
-        if (FanyImeTemporaryJapanese::CanMoveCaret(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
-                                                   shadow.rawInput.data(), shadow.rawInput.size(),
-                                                   static_cast<std::int64_t>(shadow.caret) - 1))
-        {
+        if (shadow.caret > 0)
             --shadow.caret;
-        }
         break;
     case FUNCTION_DELETE:
         shadow.caret = min(shadow.caret, shadow.rawInput.size());
@@ -205,8 +168,7 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         }
         break;
     case FUNCTION_MOVE_HOME:
-        shadow.caret = FanyImeTemporaryJapanese::MinimumCaret(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
-                                                              shadow.rawInput.data(), shadow.rawInput.size());
+        shadow.caret = 0;
         break;
     case FUNCTION_MOVE_END:
         shadow.caret = shadow.rawInput.size();
@@ -302,8 +264,6 @@ void CMetasequoiaIME::_EnsureDeferredKeyProjection()
     _deferredKeyProjectionValid = true;
     _deferredProjectedImeOpen = _pCompositionProcessorEngine && _pThreadMgr &&
                                 _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE;
-    _deferredProjectedJapaneseMode = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
-    _deferredProjectedTemporaryJapanesePolicy = GetTemporaryJapanesePolicy();
     _deferredProjectedPunctuationOpen =
         _pCompositionProcessorEngine && _pThreadMgr &&
         _pCompositionProcessorEngine->GetPunctuationMode(_pThreadMgr, _tfClientId) != FALSE;
@@ -341,8 +301,6 @@ void CMetasequoiaIME::_ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keySta
     _EnsureDeferredKeyProjection();
     DeferredShadowState shadow;
     shadow.imeOpen = _deferredProjectedImeOpen;
-    shadow.japaneseMode = _deferredProjectedJapaneseMode;
-    shadow.temporaryJapanesePolicy = _deferredProjectedTemporaryJapanesePolicy;
     shadow.punctuationOpen = _deferredProjectedPunctuationOpen;
     shadow.doubleSingleByteOpen = _deferredProjectedDoubleSingleByteOpen;
     shadow.inputLength = _deferredProjectedInputLength;
@@ -372,8 +330,6 @@ void CMetasequoiaIME::_ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keySta
         return;
     }
     _deferredProjectedImeOpen = shadow.imeOpen;
-    _deferredProjectedJapaneseMode = shadow.japaneseMode;
-    _deferredProjectedTemporaryJapanesePolicy = shadow.temporaryJapanesePolicy;
     _deferredProjectedPunctuationOpen = shadow.punctuationOpen;
     _deferredProjectedInputLength = shadow.inputLength;
     _deferredProjectedRawInput = std::move(shadow.rawInput);
@@ -507,8 +463,6 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     if (_deferredKeyProjectionValid)
     {
         shadow.imeOpen = _deferredProjectedImeOpen;
-        shadow.japaneseMode = _deferredProjectedJapaneseMode;
-        shadow.temporaryJapanesePolicy = _deferredProjectedTemporaryJapanesePolicy;
         shadow.punctuationOpen = _deferredProjectedPunctuationOpen;
         shadow.doubleSingleByteOpen = _deferredProjectedDoubleSingleByteOpen;
         shadow.inputLength = _deferredProjectedInputLength;
@@ -519,8 +473,6 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     else
     {
         shadow.imeOpen = _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE;
-        shadow.japaneseMode = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
-        shadow.temporaryJapanesePolicy = GetTemporaryJapanesePolicy();
         shadow.punctuationOpen = _pCompositionProcessorEngine->GetPunctuationMode(_pThreadMgr, _tfClientId) != FALSE;
         shadow.doubleSingleByteOpen =
             _pCompositionProcessorEngine->GetDoubleSingleByteMode(_pThreadMgr, _tfClientId) != FALSE;
@@ -535,12 +487,6 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
             min(static_cast<size_t>(_pCompositionProcessorEngine->GetCaretPosition()), shadow.rawInput.size());
         shadow.candidateActive = _candidateMode == CANDIDATE_ORIGINAL;
     }
-
-    // Settings can change while keys wait. Keep the projected English toggle, but
-    // always use the latest configured R-mode eligibility.
-    shadow.temporaryJapanesePolicy = static_cast<FanyImeTemporaryJapanese::Policy>(
-        (shadow.temporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) |
-        (GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::Allowed));
 
     const auto setKeyState = [keyState](KEYSTROKE_CATEGORY category, KEYSTROKE_FUNCTION function) {
         keyState->Category = category;
@@ -567,15 +513,6 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         return setKeyState(CATEGORY_COMPOSING, FUNCTION_BACKSPACE);
     }
 
-    // 与同步路径（CompositionProcessorEngine_KeyClassify.cpp）一致：直接辅助码下进入末尾辅助码的引导键和删掉它的退格
-    // 交给 Server 改写，按影子状态算。
-    if (shadow.imeOpen && !shadow.japaneseMode &&
-        CCompositionProcessorEngine::IsDirectHelpcodeEndTriggerRewriteKey(
-            *classifiedCode, *classifiedWch, shadow.rawInput.data(), shadow.rawInput.size(), shadow.caret))
-    {
-        return setKeyState(CATEGORY_COMPOSING, FUNCTION_SERVER_COMPOSITION_REWRITE);
-    }
-
     _KEYSTROKE_STATE inputState = {};
     WCHAR inputWch = *classifiedWch;
     bool isInputKey = false;
@@ -583,63 +520,11 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     {
         isInputKey = _pCompositionProcessorEngine->IsVirtualKeyNeedForFreshComposition(*classifiedCode, &inputWch,
                                                                                        &inputState) != FALSE;
-        // A queued cycle can change CN/JP before its settings snapshot arrives.
-        // Only the long-vowel key depends on that language in the fresh helper.
-        if (*classifiedCode == VK_OEM_MINUS && *classifiedWch == L'-')
-        {
-            isInputKey = ClassifyJapaneseKey(*classifiedCode, *classifiedWch, capturedModifiers, shadow.japaneseMode,
-                                             shadow.temporaryJapanesePolicy, shadow.rawInput.data(),
-                                             shadow.rawInput.size(), shadow.inputLength > 0)
-                             .Function == FUNCTION_INPUT;
-        }
         if (!isInputKey && shadow.inputLength > 0 &&
             ((*classifiedWch == L'\'') || (_pCompositionProcessorEngine->IsWildcard() &&
                                            _pCompositionProcessorEngine->IsWildcardChar(*classifiedWch))))
         {
             isInputKey = true;
-        }
-        // 直接辅助码开着时 ; 韵母不看奇偶（辅码会打乱奇偶），交给下面的 IsDirectHelpcodeInputKey，与同步路径和
-        // Server 用同一条规则；这里再按奇偶放行，uiab/; 这类输入两边就会分叉。
-        if (!isInputKey && !shadow.japaneseMode && Global::MicrosoftShuangpinEnabled.load(std::memory_order_relaxed) &&
-            !Global::DirectHelpcodeEnabled.load(std::memory_order_relaxed) && *classifiedCode == VK_OEM_1 &&
-            *classifiedWch == L';' && !shadow.rawInput.empty())
-        {
-            // 与同步路径同一条规则：大写触发开着、或缓冲里有末尾段时，段不算这一节的键。
-            isInputKey = FanyImeMidSentenceHelpcode::AcceptsSemicolonFinalAt(
-                shadow.rawInput.data(), shadow.rawInput.size(), min(shadow.caret, shadow.rawInput.size()),
-                {Global::MidSentenceHelpcodeUppercaseEnabled.load(std::memory_order_relaxed),
-                 (Global::EndHelpcodeTriggers.load(std::memory_order_relaxed) & FanyImeEndHelpcode::kUppercase) != 0});
-        }
-        // 与 CompositionProcessorEngine_KeyClassify.cpp 的句中辅助码、末尾辅助码（间接）判断一致，按影子状态算。
-        if (!isInputKey && !shadow.japaneseMode)
-        {
-            isInputKey = CCompositionProcessorEngine::IsMidSentenceHelpcodeTriggerKey(
-                *classifiedCode, *classifiedWch, shadow.rawInput.data(), shadow.rawInput.size(), shadow.caret);
-        }
-        // 直接辅助码的 / 与不看奇偶的 ; 韵母，同样按影子状态算。
-        if (!isInputKey && !shadow.japaneseMode)
-        {
-            isInputKey = CCompositionProcessorEngine::IsDirectHelpcodeInputKey(
-                *classifiedCode, *classifiedWch, shadow.rawInput.data(), shadow.rawInput.size(), shadow.caret);
-        }
-        // T 模式指定日期时间的数字、/ 和 :，与同步路径同一条形状规则，按影子状态算。
-        if (!isInputKey && !shadow.japaneseMode)
-        {
-            isInputKey = CCompositionProcessorEngine::IsDateTimeInputKey(
-                *classifiedCode, *classifiedWch, shadow.rawInput.data(), shadow.rawInput.size(), shadow.caret);
-        }
-        // V 模式列着候选时，字母是选词键而不是输入：否则上面那个空组合判定会把它当字母输入。
-        if (isInputKey && shadow.candidateActive &&
-            CCompositionProcessorEngine::IsVModeSelectionLetterKey(*classifiedCode, shadow.rawInput.data(),
-                                                                   shadow.rawInput.size()))
-        {
-            isInputKey = false;
-        }
-        // V 模式的数字和运算符，同上。
-        if (!isInputKey && !shadow.japaneseMode)
-        {
-            isInputKey = CCompositionProcessorEngine::IsVModeInputKey(*classifiedWch, shadow.rawInput.data(),
-                                                                      shadow.rawInput.size(), shadow.caret);
         }
         // Same "input in progress" as _IsKeyEaten: a live candidate list or the
         // #35 retraction window keeps the key IME-owned even with an empty
@@ -654,14 +539,6 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
             isInputKey = false;
         }
     }
-
-    const auto japaneseKey = ClassifyJapaneseKey(
-        *classifiedCode, *classifiedWch, capturedModifiers, shadow.japaneseMode, shadow.temporaryJapanesePolicy,
-        shadow.rawInput.data(), shadow.rawInput.size(), shadow.inputLength > 0);
-    const bool japaneseKeyMode = FanyImeTemporaryJapanese::IsMode(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
-                                                                  shadow.rawInput.data(), shadow.rawInput.size());
-    if (isInputKey && japaneseKey.Function == FUNCTION_INPUT)
-        return setKeyState(CATEGORY_COMPOSING, FUNCTION_INPUT);
 
     if (shadow.candidateActive && isInputKey)
     {
@@ -705,11 +582,6 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
             return setKeyState(CATEGORY_COMPOSING, FUNCTION_MOVE_END);
         case VK_OEM_MINUS:
         case VK_OEM_PLUS:
-            if (japaneseKeyMode)
-            {
-                // 日语模式禁用 -/= 翻页：'-' 输入长音符（ー），其余字符退回标点上屏。
-                return setKeyState(japaneseKey.Category, japaneseKey.Function);
-            }
             return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY);
         case VK_OEM_COMMA:
         case VK_OEM_PERIOD:
@@ -725,22 +597,6 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
             break;
         }
 
-        // Same order as the sync classifier: a V-mode letter selects (a is the first candidate), then a
-        // highlighted-candidate punctuation such as Shift+0 ')' commits with punctuation, and only then does
-        // the digit key code select. Checking the key code first would turn Shift+digit punctuation into
-        // number selection.
-        if (shadow.candidateActive && CCompositionProcessorEngine::IsVModeSelectionLetterKey(
-                                          *classifiedCode, shadow.rawInput.data(), shadow.rawInput.size()))
-        {
-            return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SELECT_BY_NUMBER);
-        }
-        // 与同步路径一致：直接弄出 ￥ / ¥ 的键盘把键交给标点上屏，等 Server 回金额文本。
-        if (shadow.candidateActive && FanyImeVModeInput::IsCurrencySymbol(*classifiedWch) &&
-            FanyImeVModeInput::IsComposition(shadow.rawInput.data(), shadow.rawInput.size(),
-                                             Global::VModeTrigger.load(std::memory_order_relaxed)))
-        {
-            return setKeyState(CATEGORY_COMPOSING, FUNCTION_PUNCTUATION);
-        }
         if (shadow.candidateActive && *classifiedWch != L'\0' &&
             Global::CommitWithHighlightedCandPunc.count(*classifiedWch) > 0)
         {
@@ -778,47 +634,6 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     return false;
 }
 
-_KEYSTROKE_STATE CMetasequoiaIME::_ResolvePagingHelpcodeKeyState(UINT code, WCHAR wch, const _KEYSTROKE_STATE &keyState)
-{
-    UNREFERENCED_PARAMETER(wch);
-    _KEYSTROKE_STATE resolved = keyState;
-    const bool afterPagingKey = _pagingHelpcodeHint;
-    if (keyState.Function == FUNCTION_SERVER_CANDIDATE_KEY)
-    {
-        // 上下键只移高亮，翻过的页还在，预判保持不变；其余候选键按是不是生效分组里的翻页键算。
-        if (code != VK_UP && code != VK_DOWN)
-        {
-            _pagingHelpcodeHint = (Global::PagingHelpcodeKeys.load(std::memory_order_relaxed) &
-                                   FanyImePagingHelpcode::GroupForKey(code)) != 0;
-        }
-    }
-    else
-    {
-        _pagingHelpcodeHint = false;
-    }
-
-    if (!_deferredKeyProjectionValid || _deferredProjectedJapaneseMode || _msgWndHandle == nullptr ||
-        !UsesPagingHelpcodeTrigger())
-    {
-        return resolved;
-    }
-    const WCHAR *raw = _deferredProjectedRawInput.data();
-    const size_t size = _deferredProjectedRawInput.size();
-    const size_t caret = min(_deferredProjectedCaret, size);
-    const bool letter = afterPagingKey && keyState.Function == FUNCTION_INPUT && code >= 'A' && code <= 'Z' &&
-                        FanyImePagingHelpcode::AcceptsLetterAt(raw, size, caret);
-    const bool backspace = keyState.Function == FUNCTION_BACKSPACE && code == VK_BACK &&
-                           FanyImePagingHelpcode::IsHelpcodeBackspaceAt(raw, size, caret);
-    if (letter || backspace)
-    {
-        // 进不进辅助码（字母）、回不回得到翻页时的那一页（退格）只有 Server 知道：不自己改缓冲，等它的
-        // CompositionRestored，派发时打上 FanyImePipeFlags::PagingHelpcodeRewrite。
-        resolved.Category = CATEGORY_COMPOSING;
-        resolved.Function = FUNCTION_SERVER_COMPOSITION_REWRITE;
-    }
-    return resolved;
-}
-
 bool CMetasequoiaIME::_QueueDeferredKeyDown(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam,
                                             WCHAR translatedWch, UINT modifiersDown, const _KEYSTROKE_STATE &keyState,
                                             bool scheduleDrain)
@@ -846,15 +661,7 @@ bool CMetasequoiaIME::_QueueDeferredKeyDown(_In_ ITfContext *pContext, WPARAM wP
     key.keyState = keyState;
     if (key.kind == DeferredKeyDown::Kind::KeyDown)
     {
-        // 每颗键都按进队列的顺序经过这里，翻页键触发辅助码的预判（上一颗键是不是翻页键）就在这里按顺序维护，
-        // 投影出的缓冲正是这颗键之前的样子。
         _EnsureDeferredKeyProjection();
-        key.keyState = _ResolvePagingHelpcodeKeyState(
-            VKeyFromVKPacketAndWchar(static_cast<UINT>(wParam), translatedWch), translatedWch, keyState);
-    }
-    else
-    {
-        _pagingHelpcodeHint = false;
     }
     key.focusGeneration = _deferredKeyFocusGeneration;
     key.queuedAt = std::chrono::steady_clock::now();
@@ -939,8 +746,6 @@ void CMetasequoiaIME::_ClearDeferredKeyDowns()
     }
     _deferredKeyProjectionValid = false;
     _deferredProjectedImeOpen = false;
-    _deferredProjectedJapaneseMode = false;
-    _deferredProjectedTemporaryJapanesePolicy = 0;
     _deferredProjectedPunctuationOpen = false;
     _deferredProjectedDoubleSingleByteOpen = false;
     _deferredProjectedInputLength = 0;

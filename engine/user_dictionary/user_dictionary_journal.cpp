@@ -21,8 +21,6 @@
 #include <mutex>
 #include <numeric>
 #include "../core/data_path.h"
-#include "../english/english_dictionary.h"
-#include "../local_modes/local_database.h"
 #include "../neural/json.h"
 #include "../quanpin/latin_words.h"
 #include "../quanpin/quanpin_utils.h"
@@ -355,27 +353,6 @@ bool update_pinyin_weight(sqlite3 *main_db, sqlite3_stmt *journal_upsert, const 
     return write_upsert_journal(journal_upsert, DictionaryKind::Pinyin, key, value, weight);
 }
 
-bool update_wubi_weight(sqlite3 *main_db, sqlite3_stmt *journal_upsert, DictionaryKind kind, const std::string &key,
-                        const std::string &value, std::int64_t weight)
-{
-    weight = clamp_managed_weight(weight);
-    const char *table = wubi_table(kind);
-    if (main_db == nullptr || journal_upsert == nullptr || table == nullptr || key.empty() || value.empty())
-        return false;
-    auto stmt = prepare(main_db, std::string("UPDATE \"") + table + "\" SET weight=?1 WHERE key=?2 AND value=?3");
-    return stmt && sqlite3_bind_int64(stmt.get(), 1, weight) == SQLITE_OK && bind_text(stmt.get(), 2, key) &&
-           bind_text(stmt.get(), 3, value) && sqlite3_step(stmt.get()) == SQLITE_DONE && sqlite3_changes(main_db) > 0 &&
-           write_upsert_journal(journal_upsert, kind, key, value, weight);
-}
-
-bool update_ranked_weight(sqlite3 *main_db, sqlite3_stmt *journal_upsert, DictionaryKind kind, const std::string &key,
-                          const std::string &value, std::int64_t weight)
-{
-    if (is_wubi_kind(kind))
-        return update_wubi_weight(main_db, journal_upsert, kind, key, value, weight);
-    return update_pinyin_weight(main_db, journal_upsert, key, value, weight);
-}
-
 size_t ranking_target(size_t rank, const std::string &mode, int linear_step, bool force_top)
 {
     if (force_top)
@@ -449,21 +426,6 @@ bool apply_simple(sqlite3 *db, const std::string &table, const std::string &key_
            sqlite3_bind_int64(insert.get(), 3, weight) == SQLITE_OK && sqlite3_step(insert.get()) == SQLITE_DONE;
 }
 
-bool apply_english(sqlite3 *db, const std::string &key, const std::string &value, const std::string &operation,
-                   std::int64_t weight, const std::string &display)
-{
-    const std::string effective_display = display.empty() ? value : display;
-    if (operation == "delete")
-    {
-        auto stmt = prepare(db, "DELETE FROM replay_english.english_words WHERE word=?1 AND display=?2");
-        return stmt && bind_text(stmt.get(), 1, key) && bind_text(stmt.get(), 2, effective_display) &&
-               sqlite3_step(stmt.get()) == SQLITE_DONE;
-    }
-    auto upsert = prepare(db, "INSERT INTO replay_english.english_words(word,display,weight) VALUES(?1,?2,?3) "
-                              "ON CONFLICT(word,display) DO UPDATE SET weight=excluded.weight");
-    return upsert && bind_text(upsert.get(), 1, key) && bind_text(upsert.get(), 2, effective_display) &&
-           sqlite3_bind_int64(upsert.get(), 3, weight) == SQLITE_OK && sqlite3_step(upsert.get()) == SQLITE_DONE;
-}
 } // namespace
 
 std::string default_user_db_path()
@@ -592,7 +554,6 @@ void close_default_user_database()
     default_database_cache() = {};
     // The local-mode queries share connections to the dictionaries in the same
     // data directory; they have to let go too.
-    metasequoia::local_modes::close_cached_local_databases();
 }
 
 bool enable_write_ahead_log(const std::string &db_path)
@@ -645,71 +606,15 @@ bool ensure_user_database(const std::string &user_db_path)
     return true;
 }
 
-DictionaryKind wubi_dictionary_kind(metasequoia::WubiProfile profile)
-{
-    switch (profile)
-    {
-    case metasequoia::WubiProfile::Wubi98:
-        return DictionaryKind::Wubi98;
-    case metasequoia::WubiProfile::WubiXsj:
-        return DictionaryKind::WubiXsj;
-    case metasequoia::WubiProfile::Wubi86:
-        break;
-    }
-    return DictionaryKind::Wubi;
-}
-
-bool is_wubi_kind(DictionaryKind kind)
-{
-    return wubi_table(kind) != nullptr;
-}
-
-const char *wubi_table(DictionaryKind kind)
-{
-    switch (kind)
-    {
-    case DictionaryKind::Wubi:
-        return "wubi86";
-    case DictionaryKind::Wubi98:
-        return "wubi98";
-    case DictionaryKind::WubiXsj:
-        return "wubixsj";
-    case DictionaryKind::Pinyin:
-    case DictionaryKind::QuickPhrase:
-    case DictionaryKind::English:
-        break;
-    }
-    return nullptr;
-}
-
 const char *dictionary_kind_name(DictionaryKind kind)
 {
-    switch (kind)
-    {
-    case DictionaryKind::Pinyin:
-        return "pinyin";
-    case DictionaryKind::Wubi:
-        return "wubi";
-    case DictionaryKind::QuickPhrase:
-        return "quick";
-    case DictionaryKind::English:
-        return "english";
-    case DictionaryKind::Wubi98:
-        return "wubi98";
-    case DictionaryKind::WubiXsj:
-        return "wubixsj";
-    }
-    return "";
+    return kind == DictionaryKind::Pinyin ? "pinyin" : "";
 }
 
 std::optional<DictionaryKind> dictionary_kind_from_name(const std::string &name)
 {
-    for (const auto kind : {DictionaryKind::Pinyin, DictionaryKind::Wubi, DictionaryKind::QuickPhrase,
-                            DictionaryKind::English, DictionaryKind::Wubi98, DictionaryKind::WubiXsj})
-    {
-        if (name == dictionary_kind_name(kind))
-            return kind;
-    }
+    if (name == "pinyin")
+        return DictionaryKind::Pinyin;
     return std::nullopt;
 }
 
@@ -872,125 +777,6 @@ bool set_fixed_position(const std::string &user_db_path, const std::string &cont
                     sqlite3_bind_int(upsert.get(), 4, position) == SQLITE_OK &&
                     sqlite3_step(upsert.get()) == SQLITE_DONE;
     sqlite3_exec(db.get(), ok ? "COMMIT" : "ROLLBACK", nullptr, nullptr, nullptr);
-    return ok;
-}
-
-bool adjust_english_candidate_ranking(const std::string &english_db_path, const std::string &user_db_path,
-                                      const std::string &context_key, const std::vector<WordItem> &ordered_candidates,
-                                      const std::string &entry_key, const std::string &value, const std::string &mode,
-                                      int linear_step, int trigger_count, bool force_top, bool *ranking_changed)
-{
-    if (ranking_changed)
-        *ranking_changed = false;
-    if (entry_key.empty() || value.empty() || ordered_candidates.empty() ||
-        is_fixed(user_db_path, context_key, entry_key, value))
-        return false;
-    if (!force_top && mode == "disabled")
-        return true;
-
-    UserDatabase user_db(user_db_path);
-    if (!user_db)
-        return false;
-    auto journal = prepare_upsert_journal(user_db.get());
-    if (!journal)
-        return false;
-    if (!execute_sql(user_db.get(), "BEGIN IMMEDIATE"))
-        return false;
-    const auto rollback_user = [&]() { (void)execute_sql(user_db.get(), "ROLLBACK"); };
-    trigger_count = (std::max)(1, (std::min)(10, trigger_count));
-    if (!force_top)
-    {
-        auto counter = prepare(
-            user_db.get(),
-            "INSERT INTO candidate_selection_state(context_key,entry_key,value,selection_count) VALUES(?1,?2,?3,1)"
-            " ON CONFLICT(context_key,entry_key,value) DO UPDATE SET selection_count=selection_count+1"
-            " RETURNING selection_count");
-        if (!counter || !bind_text(counter.get(), 1, context_key) || !bind_text(counter.get(), 2, entry_key) ||
-            !bind_text(counter.get(), 3, value) || sqlite3_step(counter.get()) != SQLITE_ROW)
-        {
-            rollback_user();
-            return false;
-        }
-        if (sqlite3_column_int(counter.get(), 0) < trigger_count)
-        {
-            counter.reset();
-            const bool committed = execute_sql(user_db.get(), "COMMIT");
-            if (!committed)
-                rollback_user();
-            return committed;
-        }
-    }
-
-    // 只和英文候选比。混输列表里还有中文，它们的权重是另一个词库的量纲：拿「全表最高 + 1000」
-    // 当新权重，选一次英文就会压过「在」这种一千多万的高频字，而且权重按词全局生效，之后凡是
-    // 前缀能查出它的输入都受影响。英文排在中文的第几位由按输入记的英文槽位决定（english_slot）。
-    std::vector<WordItem> english_candidates;
-    std::copy_if(ordered_candidates.begin(), ordered_candidates.end(), std::back_inserter(english_candidates),
-                 [](const WordItem &item) { return item.source == CandidateSource::EnglishDictionary; });
-    const auto selected = std::find_if(english_candidates.begin(), english_candidates.end(), [&](const WordItem &item) {
-        return item.pinyin == entry_key && item.word == value;
-    });
-    if (selected == english_candidates.end())
-    {
-        rollback_user();
-        return false;
-    }
-    const size_t rank = static_cast<size_t>(selected - english_candidates.begin());
-    if (rank == 0)
-    {
-        const bool committed = execute_sql(user_db.get(), "COMMIT");
-        if (!committed)
-            rollback_user();
-        return committed;
-    }
-    size_t target = 0;
-    if (!force_top && mode == "halve")
-        target = rank / 2;
-    else if (!force_top && mode == "linear")
-        target = rank > static_cast<size_t>((std::max)(1, linear_step))
-                     ? rank - static_cast<size_t>((std::max)(1, linear_step))
-                     : 0;
-    else if (!force_top && mode == "promote")
-        target = rank > 4 ? 4 : rank - 1;
-    const std::int64_t maximum_weight =
-        std::accumulate(english_candidates.begin(), english_candidates.end(), std::int64_t{0},
-                        [](std::int64_t maximum, const WordItem &item) { return (std::max)(maximum, item.weight); });
-    const std::int64_t new_weight =
-        target == 0 ? (std::max)(maximum_weight, selected->weight) + 1000 : english_candidates[target - 1].weight + 1;
-
-    auto english_db = open_database(english_db_path, SQLITE_OPEN_READWRITE);
-    auto update = english_db
-                      ? prepare(english_db.get(), "UPDATE english_words SET weight=?1 WHERE word=?2 AND display=?3")
-                      : Stmt{};
-    auto existing =
-        english_db ? prepare(english_db.get(), "SELECT 1 FROM english_words WHERE word=?1 AND display=?2") : Stmt{};
-    // Journal the new weight before english.db carries it. The journal upsert is idempotent and replay reapplies it, so
-    // a journal row one step ahead of the dictionary is recoverable, while a boosted weight that never reached the
-    // journal is silently reverted at the next dictionary upgrade. The row must already exist, otherwise replay would
-    // insert a word the user never learned.
-    if (!update || !existing || !bind_text(existing.get(), 1, entry_key) || !bind_text(existing.get(), 2, value) ||
-        sqlite3_step(existing.get()) != SQLITE_ROW ||
-        !write_upsert_journal(journal.get(), DictionaryKind::English, entry_key, value, new_weight, value))
-    {
-        rollback_user();
-        return false;
-    }
-    existing.reset();
-    auto reset = prepare(user_db.get(),
-                         "DELETE FROM candidate_selection_state WHERE context_key=?1 AND entry_key=?2 AND value=?3");
-    const bool reset_ok = reset && bind_text(reset.get(), 1, context_key) && bind_text(reset.get(), 2, entry_key) &&
-                          bind_text(reset.get(), 3, value) && sqlite3_step(reset.get()) == SQLITE_DONE;
-    reset.reset();
-    if (!reset_ok || !execute_sql(user_db.get(), "COMMIT"))
-    {
-        rollback_user();
-        return false;
-    }
-    const bool ok = sqlite3_bind_int64(update.get(), 1, new_weight) == SQLITE_OK &&
-                    bind_text(update.get(), 2, entry_key) && bind_text(update.get(), 3, value) &&
-                    sqlite3_step(update.get()) == SQLITE_DONE && sqlite3_changes(english_db.get()) > 0;
-    if (ok && ranking_changed)
-        *ranking_changed = true;
     return ok;
 }
 
@@ -1183,14 +969,6 @@ bool delete_dictionary_candidate(const std::string &dictionary_db_path, const st
     case DictionaryKind::Pinyin:
         table = pinyin_table(entry_key);
         break;
-    case DictionaryKind::Wubi:
-    case DictionaryKind::Wubi98:
-    case DictionaryKind::WubiXsj:
-        table = wubi_table(kind);
-        break;
-    case DictionaryKind::English:
-        table = "english_words";
-        break;
     default:
         return false;
     }
@@ -1210,7 +988,7 @@ bool delete_dictionary_candidate(const std::string &dictionary_db_path, const st
         (void)execute_sql(database.get(), "ROLLBACK");
         return false;
     };
-    const std::string columns = kind == DictionaryKind::English ? "word=?1 AND display=?2" : "key=?1 AND value=?2";
+    const std::string columns = "key=?1 AND value=?2";
     auto remove = prepare(database.get(), "DELETE FROM main.\"" + table + "\" WHERE " + columns);
     if (!remove || !bind_text(remove.get(), 1, entry_key) || !bind_text(remove.get(), 2, value) ||
         sqlite3_step(remove.get()) != SQLITE_DONE || sqlite3_changes(database.get()) == 0)
@@ -1228,12 +1006,6 @@ bool delete_dictionary_candidate(const std::string &dictionary_db_path, const st
     if (!execute_sql(database.get(), "COMMIT"))
         return rollback();
     return true;
-}
-
-bool delete_english_candidate(const std::string &english_db_path, const std::string &user_db_path,
-                              const std::string &entry_key, const std::string &value)
-{
-    return delete_dictionary_candidate(english_db_path, user_db_path, DictionaryKind::English, entry_key, value);
 }
 
 namespace
@@ -1289,15 +1061,6 @@ bool bump_weight_in_table(const std::string &main_db_path, const std::string &us
     return true;
 }
 } // namespace
-
-bool bump_wubi_weight(const std::string &main_db_path, const std::string &user_db_path, const std::string &key,
-                      const std::string &value, DictionaryKind kind)
-{
-    const char *table = wubi_table(kind);
-    if (table == nullptr)
-        return false;
-    return bump_weight_in_table(main_db_path, user_db_path, table, kind, key, value);
-}
 
 bool bump_pinyin_weight(const std::string &main_db_path, const std::string &user_db_path, const std::string &key,
                         const std::string &value)
@@ -1578,118 +1341,6 @@ bool count_slot_selection(sqlite3 *db, const std::string &schema, const std::str
 }
 } // namespace
 
-int quick_phrase_slot(const std::string &user_db_path, const std::string &code)
-{
-    if (code.empty())
-        return 0;
-    UserDatabase db(user_db_path);
-    int slot = 0;
-    if (!db || !read_quick_phrase_slot(db.get(), "", code, slot))
-        return 0;
-    return slot;
-}
-
-bool learn_quick_phrase_selection(const std::string &main_db_path, const std::string &user_db_path,
-                                  const std::string &code, const std::string &value, bool first_in_group,
-                                  const std::string &mode, int linear_step, int trigger_count)
-{
-    if (code.empty() || value.empty())
-        return false;
-    if (mode == "disabled")
-        return true;
-    // Initialize the journal before attaching it; every operation owns its connections.
-    if (!ensure_user_database(user_db_path))
-        return false;
-    auto database = open_database(main_db_path, SQLITE_OPEN_READWRITE);
-    auto attach = database ? prepare(database.get(), "ATTACH DATABASE ?1 AS candidate_journal") : Stmt{};
-    if (!attach || !bind_text(attach.get(), 1, user_db_path) || sqlite3_step(attach.get()) != SQLITE_DONE)
-        return false;
-    attach.reset();
-    if (!execute_sql(database.get(), "BEGIN IMMEDIATE"))
-        return false;
-    const auto rollback = [&]() {
-        (void)execute_sql(database.get(), "ROLLBACK");
-        return false;
-    };
-    const auto commit = [&]() { return execute_sql(database.get(), "COMMIT") || rollback(); };
-    const std::string schema = "candidate_journal.";
-    int slot = 0;
-    if (!read_quick_phrase_slot(database.get(), schema, code, slot))
-        return rollback();
-    // 组在首位、选的又是组内第一条：这就是默认上屏的那一个，没有可学的。
-    if (slot == 0 && first_in_group)
-        return commit();
-    bool reached = false;
-    if (!count_slot_selection(database.get(), schema, kQuickPhraseSelectionContext, code, "promote", trigger_count,
-                              reached))
-        return rollback();
-    if (!reached)
-        return commit();
-    if (slot > 0 && !write_quick_phrase_slot(database.get(), schema, code,
-                                             static_cast<int>(ranking_target(static_cast<size_t>(slot), mode,
-                                                                             (std::max)(1, linear_step), false))))
-        return rollback();
-    if (!first_in_group)
-    {
-        // 组内顺序按权重走，语义同 bump_wubi_weight：选中的那条升到同码最高 + 1。
-        auto current = prepare(database.get(), "SELECT MAX(weight) FROM main.quick_parases WHERE key=?1");
-        if (!current || !bind_text(current.get(), 1, code) || sqlite3_step(current.get()) != SQLITE_ROW)
-            return rollback();
-        const std::int64_t new_weight = clamp_managed_weight(sqlite3_column_int64(current.get(), 0) + 1);
-        current.reset();
-        auto bump = prepare(database.get(), "UPDATE main.quick_parases SET weight=?1 WHERE key=?2 AND value=?3");
-        if (!bump || sqlite3_bind_int64(bump.get(), 1, new_weight) != SQLITE_OK || !bind_text(bump.get(), 2, code) ||
-            !bind_text(bump.get(), 3, value) || sqlite3_step(bump.get()) != SQLITE_DONE ||
-            sqlite3_changes(database.get()) == 0)
-            return rollback();
-        bump.reset();
-        auto journal =
-            prepare(database.get(), "INSERT INTO candidate_journal.user_dictionary_operations(dictionary,key,value,"
-                                    "operation,weight,display) VALUES(?1,?2,?3,'upsert',?4,'')"
-                                    " ON CONFLICT(dictionary,key,value) DO UPDATE SET operation='upsert',"
-                                    "weight=excluded.weight,display='',updated_at=unixepoch()");
-        if (!journal || !bind_text(journal.get(), 1, kind_name(DictionaryKind::QuickPhrase)) ||
-            !bind_text(journal.get(), 2, code) || !bind_text(journal.get(), 3, value) ||
-            sqlite3_bind_int64(journal.get(), 4, new_weight) != SQLITE_OK || sqlite3_step(journal.get()) != SQLITE_DONE)
-            return rollback();
-    }
-    return commit();
-}
-
-bool learn_quick_phrase_bypass(const std::string &user_db_path, const std::string &code, int ordinary_rank,
-                               const std::string &mode, int linear_step, int trigger_count, int max_slot)
-{
-    if (code.empty() || ordinary_rank < 0)
-        return false;
-    if (mode == "disabled" || max_slot <= 0)
-        return true;
-    UserDatabase db(user_db_path);
-    if (!db || !execute_sql(db.get(), "BEGIN IMMEDIATE"))
-        return false;
-    const auto rollback = [&]() {
-        (void)execute_sql(db.get(), "ROLLBACK");
-        return false;
-    };
-    const auto commit = [&]() { return execute_sql(db.get(), "COMMIT") || rollback(); };
-    int slot = 0;
-    if (!read_quick_phrase_slot(db.get(), "", code, slot))
-        return rollback();
-    // 选中的候选本来就在组前面，或者组已经退到首页最后一位。
-    if (ordinary_rank < slot || slot >= max_slot)
-        return commit();
-    // 整组算作它前面的一个位置：它的目标位置落在组的位置或更前，才算越过了这一组。
-    const size_t target =
-        ranking_target(static_cast<size_t>(ordinary_rank) + 1, mode, (std::max)(1, linear_step), false);
-    if (target > static_cast<size_t>(slot))
-        return commit();
-    bool reached = false;
-    if (!count_slot_selection(db.get(), "", kQuickPhraseSelectionContext, code, "bypass", trigger_count, reached))
-        return rollback();
-    if (reached && !write_quick_phrase_slot(db.get(), "", code, (std::min)(slot + 1, max_slot)))
-        return rollback();
-    return commit();
-}
-
 namespace
 {
 const std::string kEnglishSlotSelectionContext = "english_slot:";
@@ -1722,57 +1373,6 @@ bool count_and_write_english_slot(const std::string &user_db_path, const std::st
     return execute_sql(db.get(), "COMMIT") || rollback();
 }
 } // namespace
-
-std::optional<int> english_slot(const std::string &user_db_path, const std::string &code)
-{
-    if (code.empty())
-        return std::nullopt;
-    UserDatabase db(user_db_path);
-    auto stmt = db ? prepare(db.get(), "SELECT slot FROM english_slots WHERE code=?1") : Stmt{};
-    if (!stmt || !bind_text(stmt.get(), 1, code) || sqlite3_step(stmt.get()) != SQLITE_ROW)
-        return std::nullopt;
-    return (std::max)(0, sqlite3_column_int(stmt.get(), 0));
-}
-
-bool set_english_slot(const std::string &user_db_path, const std::string &code, int slot)
-{
-    if (code.empty())
-        return false;
-    UserDatabase db(user_db_path);
-    return db && write_english_slot(db.get(), code, slot);
-}
-
-bool learn_english_slot_selection(const std::string &user_db_path, const std::string &code, int english_index,
-                                  const std::string &mode, int linear_step, int trigger_count)
-{
-    if (code.empty() || english_index < 0)
-        return false;
-    // 已经在首位就是默认上屏的那一个，没有可学的。
-    if (mode == "disabled" || english_index == 0)
-        return true;
-    // 和中文调频同一套名次规则：按它此刻在列表里的名次算目标位置。
-    const int target =
-        static_cast<int>(ranking_target(static_cast<size_t>(english_index), mode, (std::max)(1, linear_step), false));
-    return count_and_write_english_slot(user_db_path, code, "promote", trigger_count,
-                                        [&](sqlite3 *db) { return write_english_slot(db, code, target); });
-}
-
-bool learn_english_slot_bypass(const std::string &user_db_path, const std::string &code, int english_index,
-                               int selected_index, const std::string &mode, int linear_step, int trigger_count,
-                               int max_slot)
-{
-    if (code.empty() || english_index < 0 || selected_index <= english_index)
-        return false;
-    if (mode == "disabled" || english_index >= max_slot)
-        return true;
-    // 和快捷短语组同一个判据：选中的候选按调频模式的目标位置落在英文的位置或更前，才算越过了它。
-    const size_t target = ranking_target(static_cast<size_t>(selected_index), mode, (std::max)(1, linear_step), false);
-    if (target > static_cast<size_t>(english_index))
-        return true;
-    return count_and_write_english_slot(user_db_path, code, "bypass", trigger_count, [&](sqlite3 *db) {
-        return write_english_slot(db, code, (std::min)(english_index + 1, max_slot));
-    });
-}
 
 namespace
 {
@@ -1871,112 +1471,6 @@ bool move_date_time_format(const std::string &user_db_path, const std::string &c
     return commit();
 }
 } // namespace
-
-std::string date_time_fixed_position_context(const std::string &category)
-{
-    return "date_time:" + category;
-}
-
-void apply_date_time_order(const std::string &user_db_path, const std::string &category,
-                           std::vector<WordItem> &candidates, bool learned_order)
-{
-    if (category.empty() || candidates.empty())
-        return;
-    UserDatabase db(user_db_path);
-    if (!db)
-        return;
-    std::vector<std::string> default_ids;
-    default_ids.reserve(candidates.size());
-    for (const auto &candidate : candidates)
-        default_ids.push_back(candidate.pinyin);
-    std::vector<std::string> order;
-    if (learned_order && read_date_time_order(db.get(), category, default_ids, order))
-    {
-        const auto rank = [&](const WordItem &item) {
-            return std::find(order.begin(), order.end(), item.pinyin) - order.begin();
-        };
-        std::stable_sort(candidates.begin(), candidates.end(),
-                         [&](const WordItem &left, const WordItem &right) { return rank(left) < rank(right); });
-    }
-
-    // 固定位置借用 fixed_candidate_positions，entry_key 和 value 都写格式 ID：apply_fixed_positions
-    // 按文字认候选，日期文本每天都变，所以这里按格式 ID 自己摆。
-    auto fixed = prepare(db.get(), "SELECT entry_key,position FROM fixed_candidate_positions WHERE context_key=?1"
-                                   " ORDER BY position");
-    if (!fixed || !bind_text(fixed.get(), 1, date_time_fixed_position_context(category)))
-        return;
-    std::vector<WordItem> rows;
-    while (sqlite3_step(fixed.get()) == SQLITE_ROW)
-    {
-        const unsigned char *key = sqlite3_column_text(fixed.get(), 0);
-        if (key == nullptr)
-            continue;
-        const std::string format_id(reinterpret_cast<const char *>(key));
-        const auto existing = std::find_if(candidates.begin(), candidates.end(),
-                                           [&](const WordItem &item) { return item.pinyin == format_id; });
-        if (existing == candidates.end())
-            continue;
-        WordItem item = std::move(*existing);
-        candidates.erase(existing);
-        item.fixed_position = sqlite3_column_int(fixed.get(), 1);
-        rows.push_back(std::move(item));
-    }
-    for (auto &row : rows)
-    {
-        const size_t index = (std::min)(static_cast<size_t>((std::max)(row.fixed_position, 1) - 1), candidates.size());
-        candidates.insert(candidates.begin() + static_cast<std::ptrdiff_t>(index), std::move(row));
-    }
-}
-
-bool learn_date_time_selection(const std::string &user_db_path, const std::string &category,
-                               const std::vector<std::string> &default_ids, const std::string &format_id,
-                               const std::string &mode, int linear_step, int trigger_count)
-{
-    return move_date_time_format(user_db_path, category, default_ids, format_id, mode, linear_step, trigger_count,
-                                 false);
-}
-
-bool pin_date_time_format(const std::string &user_db_path, const std::string &category,
-                          const std::vector<std::string> &default_ids, const std::string &format_id)
-{
-    return move_date_time_format(user_db_path, category, default_ids, format_id, "pin", 1, 1, true);
-}
-
-bool learn_entered_english_word(const std::string &english_db_path, const std::string &user_db_path,
-                                const std::string &display, std::int64_t weight)
-{
-    constexpr size_t kMaximumLearnedEnglishWordLength = 64;
-    if (display.empty() || display.size() > kMaximumLearnedEnglishWordLength ||
-        !std::all_of(display.begin(), display.end(),
-                     [](unsigned char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'); }))
-        return false;
-
-    std::string word = display;
-    std::transform(word.begin(), word.end(), word.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    weight = (std::max)(std::int64_t{0}, weight);
-    if (!EnglishDictionary::ensure_schema(english_db_path))
-        return false;
-
-    auto database = open_database(english_db_path, SQLITE_OPEN_READWRITE);
-    auto insert =
-        database ? prepare(database.get(), "INSERT OR IGNORE INTO english_words(word,display,weight) VALUES(?1,?2,?3)")
-                 : Stmt{};
-    if (!insert || !bind_text(insert.get(), 1, word) || !bind_text(insert.get(), 2, display) ||
-        sqlite3_bind_int64(insert.get(), 3, weight) != SQLITE_OK || sqlite3_step(insert.get()) != SQLITE_DONE)
-        return false;
-    if (sqlite3_changes(database.get()) == 0)
-        return true;
-
-    if (record_user_insert(user_db_path, DictionaryKind::English, word, display, weight, display))
-        return true;
-
-    // Do not leave an entry that cannot survive a dictionary upgrade.
-    auto rollback_insert = prepare(database.get(), "DELETE FROM english_words WHERE word=?1 AND display=?2");
-    if (rollback_insert && bind_text(rollback_insert.get(), 1, word) && bind_text(rollback_insert.get(), 2, display))
-        (void)sqlite3_step(rollback_insert.get());
-    return false;
-}
 
 bool remember_traditional_variant(const std::string &user_db_path, const std::string &key, const std::string &base_word,
                                   const std::string &spelling)
@@ -2239,7 +1733,7 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
     owns_entry_key.reserve(database_candidates.size());
     for (const auto &item : database_candidates)
     {
-        const std::string item_key = is_wubi_kind(kind) ? item.pinyin : candidate_dictionary_key(item, context_key);
+        const std::string item_key = candidate_dictionary_key(item, context_key);
         owns_entry_key.push_back(item_key == entry_key);
     }
     const auto selected = std::find_if(database_candidates.begin(), database_candidates.end(),
@@ -2358,7 +1852,7 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
             if (!owns_entry_key[i])
                 continue;
             const std::int64_t weight = clamp_managed_weight(base - static_cast<std::int64_t>(i) * kRebalanceGap);
-            rebalance_ok = update_ranked_weight(main_db.get(), journal_upsert.get(), kind, entry_key,
+            rebalance_ok = update_pinyin_weight(main_db.get(), journal_upsert.get(), entry_key,
                                                 database_candidates[i].word, weight);
         }
         if (!rebalance_ok)
@@ -2371,7 +1865,7 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
                                  : base - static_cast<std::int64_t>(target) * kRebalanceGap + kRebalanceGap / 2;
     }
     new_weight = clamp_managed_weight(new_weight);
-    const bool ok = update_ranked_weight(main_db.get(), journal_upsert.get(), kind, entry_key, value, new_weight);
+    const bool ok = update_pinyin_weight(main_db.get(), journal_upsert.get(), entry_key, value, new_weight);
     if (!ok)
     {
         rollback_main();
@@ -2445,9 +1939,7 @@ std::optional<std::string> replayed_dictionary_identity(sqlite3 *journal)
 std::optional<std::int64_t> shipped_weight(sqlite3 *main_db, const std::string &kind, const std::string &key,
                                            const std::string &value)
 {
-    const auto dictionary_kind = dictionary_kind_from_name(kind);
-    const char *wubi = dictionary_kind ? wubi_table(*dictionary_kind) : nullptr;
-    const std::string table = wubi != nullptr ? std::string(wubi) : pinyin_table(key);
+    const std::string table = pinyin_table(key);
     if (table.empty())
         return std::nullopt;
     auto stmt = prepare(main_db, "SELECT MAX(weight) FROM \"" + table + "\" WHERE key=?1 AND value=?2");
@@ -2766,25 +2258,12 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
         result.error = "cannot open user dictionary database";
         return result;
     }
-    if (!EnglishDictionary::ensure_schema(english_db_path))
-    {
-        result.error = "cannot migrate English dictionary database";
-        return result;
-    }
     auto main_db = open_database(main_db_path, SQLITE_OPEN_READWRITE);
     if (!main_db)
     {
         result.error = "cannot open target dictionary database";
         return result;
     }
-    auto attach_english = prepare(main_db.get(), "ATTACH DATABASE ?1 AS replay_english");
-    if (!attach_english || !bind_text(attach_english.get(), 1, english_db_path) ||
-        sqlite3_step(attach_english.get()) != SQLITE_DONE)
-    {
-        result.error = "cannot attach English dictionary database";
-        return result;
-    }
-    attach_english.reset();
     // 种子词库要在主库连接上对着日志做集合运算，把日志再附加一份（只读，ATTACH 不能放进事务里）。
     // 还没有种子表的旧日志不附加，回放照旧。
     const bool has_seeds =
@@ -2819,12 +2298,6 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
     // 亲手改的权重和删除照旧。
     // 词库里有哪几张五笔表。还没有 98、新世纪表的旧词库上，这两版的日志行没有能写的表：计入 skipped，
     // 行留在日志里，换上带这张表的词库后的那次回放再写，不能算失败让整批回滚、中止安装。
-    std::vector<std::string> wubi_tables;
-    for (const auto kind : {DictionaryKind::Wubi, DictionaryKind::Wubi98, DictionaryKind::WubiXsj})
-    {
-        if (table_exists(main_db.get(), wubi_table(kind)))
-            wubi_tables.emplace_back(wubi_table(kind));
-    }
     const auto dictionary_identity = shipped_dictionary_identity(main_db_path);
     const bool rebase =
         dictionary_identity.has_value() && replayed_dictionary_identity(journal.get()) != dictionary_identity;
@@ -2889,15 +2362,7 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
             ++result.skipped;
             continue;
         }
-        const auto dictionary_kind = dictionary_kind_from_name(kind);
-        const char *wubi = dictionary_kind ? wubi_table(*dictionary_kind) : nullptr;
-        if (wubi != nullptr && *dictionary_kind != DictionaryKind::Wubi &&
-            std::find(wubi_tables.begin(), wubi_tables.end(), wubi) == wubi_tables.end())
-        {
-            ++result.skipped;
-            continue;
-        }
-        if (rebase && operation == "upsert" && !user_owned_row && (kind == "pinyin" || wubi != nullptr))
+        if (rebase && operation == "upsert" && !user_owned_row && kind == "pinyin")
         {
             const auto shipped = shipped_weight(main_db.get(), kind, key, value);
             if (shipped && *shipped >= weight)
@@ -2920,12 +2385,6 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
             }
             ok = apply_pinyin(main_db.get(), key, value, operation, weight, insert_missing);
         }
-        else if (wubi != nullptr)
-            ok = apply_simple(main_db.get(), wubi, "key", "value", key, value, operation, weight);
-        else if (kind == "quick")
-            ok = apply_simple(main_db.get(), "quick_parases", "key", "value", key, value, operation, weight);
-        else if (kind == "english")
-            ok = apply_english(main_db.get(), key, value, operation, weight, display);
         ok ? ++result.applied : ++result.failed;
     }
     rows.reset();
@@ -2968,21 +2427,7 @@ namespace
 {
 user_dictionary::DictionaryKind journal_kind(PersonalDictionaryKind kind)
 {
-    switch (kind)
-    {
-    case PersonalDictionaryKind::Pinyin:
-        return user_dictionary::DictionaryKind::Pinyin;
-    case PersonalDictionaryKind::Wubi:
-        return user_dictionary::DictionaryKind::Wubi;
-    case PersonalDictionaryKind::QuickPhrase:
-        return user_dictionary::DictionaryKind::QuickPhrase;
-    case PersonalDictionaryKind::English:
-        return user_dictionary::DictionaryKind::English;
-    case PersonalDictionaryKind::Wubi98:
-        return user_dictionary::DictionaryKind::Wubi98;
-    case PersonalDictionaryKind::WubiXsj:
-        return user_dictionary::DictionaryKind::WubiXsj;
-    }
+    (void)kind;
     return user_dictionary::DictionaryKind::Pinyin;
 }
 bool apply_personal_edit(sqlite3 *db, const PersonalDictionaryEntry &entry, bool remove)
@@ -2994,18 +2439,6 @@ bool apply_personal_edit(sqlite3 *db, const PersonalDictionaryEntry &entry, bool
     {
     case PersonalDictionaryKind::Pinyin:
         applied = apply_pinyin(db, entry.key, entry.value, operation, entry.weight);
-        break;
-    case PersonalDictionaryKind::Wubi:
-    case PersonalDictionaryKind::Wubi98:
-    case PersonalDictionaryKind::WubiXsj:
-        applied = apply_simple(db, wubi_table(journal_kind(entry.kind)), "key", "value", entry.key, entry.value,
-                               operation, entry.weight);
-        break;
-    case PersonalDictionaryKind::QuickPhrase:
-        applied = apply_simple(db, "quick_parases", "key", "value", entry.key, entry.value, operation, entry.weight);
-        break;
-    case PersonalDictionaryKind::English:
-        applied = apply_english(db, entry.key, entry.value, operation, entry.weight, entry.value);
         break;
     }
     if (!applied)
@@ -3020,7 +2453,7 @@ bool apply_personal_edit(sqlite3 *db, const PersonalDictionaryEntry &entry, bool
            bind_text(journal.get(), 2, entry.key) && bind_text(journal.get(), 3, entry.value) &&
            bind_text(journal.get(), 4, operation) &&
            sqlite3_bind_int64(journal.get(), 5, remove ? 0 : entry.weight) == SQLITE_OK &&
-           bind_text(journal.get(), 6, entry.kind == PersonalDictionaryKind::English ? entry.value : "") &&
+           bind_text(journal.get(), 6, "") &&
            sqlite3_step(journal.get()) == SQLITE_DONE;
 }
 } // namespace
@@ -3073,14 +2506,12 @@ PersonalDictionaryEditResult edit_personal_dictionary(const RuntimePaths &paths,
     {
         paths.validate();
         const auto journal_path = path_to_utf8(paths.user(assets::user_journal));
-        const auto english_path = path_to_utf8(paths.dictionary(assets::english_dictionary));
-        if (!ensure_user_database(journal_path) || !EnglishDictionary::ensure_schema(english_path))
+        if (!ensure_user_database(journal_path))
             return {false, "Cannot prepare personal dictionary storage"};
         auto db = open_database(path_to_utf8(paths.dictionary(assets::main_dictionary)), SQLITE_OPEN_READWRITE);
         if (!db)
             return {false, "Cannot open dictionary"};
-        for (const auto &attachment :
-             {std::make_pair("personal_journal", journal_path), std::make_pair("replay_english", english_path)})
+        for (const auto &attachment : {std::make_pair("personal_journal", journal_path)})
         {
             auto attach = prepare(db.get(), std::string("ATTACH DATABASE ?1 AS ") + attachment.first);
             if (!attach || !bind_text(attach.get(), 1, attachment.second) || sqlite3_step(attach.get()) != SQLITE_DONE)
@@ -3207,15 +2638,15 @@ PersonalDictionaryPage personal_dictionary_entries(const RuntimePaths &paths, st
             if (kind == "pinyin")
                 entry_kind = PersonalDictionaryKind::Pinyin;
             else if (kind == "wubi")
-                entry_kind = PersonalDictionaryKind::Wubi;
+                entry_kind = PersonalDictionaryKind::Pinyin;
             else if (kind == "quick")
-                entry_kind = PersonalDictionaryKind::QuickPhrase;
+                entry_kind = PersonalDictionaryKind::Pinyin;
             else if (kind == "english")
-                entry_kind = PersonalDictionaryKind::English;
+                entry_kind = PersonalDictionaryKind::Pinyin;
             else if (kind == "wubi98")
-                entry_kind = PersonalDictionaryKind::Wubi98;
+                entry_kind = PersonalDictionaryKind::Pinyin;
             else if (kind == "wubixsj")
-                entry_kind = PersonalDictionaryKind::WubiXsj;
+                entry_kind = PersonalDictionaryKind::Pinyin;
             else
                 continue;
             result.entries.push_back({entry_kind, text(1), text(2), sqlite3_column_int64(rows.get(), 3)});

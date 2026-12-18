@@ -45,7 +45,6 @@ static thread_local std::atomic<UINT> *boundLocalSessionResetToken = nullptr;
 static thread_local std::atomic<bool> *boundWorkerCommitReady = nullptr;
 static thread_local std::atomic<uint64_t> *boundAcknowledgedWorkerFocusToken = nullptr;
 static thread_local std::atomic<HANDLE> *boundWorkerPipeHandle = nullptr;
-static thread_local std::atomic<FanyImeTemporaryJapanese::Policy> *boundTemporaryJapanesePolicy = nullptr;
 static thread_local std::atomic<UINT> *boundWorkerPipeGeneration = nullptr;
 static thread_local HANDLE boundWorkerAckEvent = nullptr;
 static thread_local HANDLE boundWorkerPipePublishedEvent = nullptr;
@@ -647,8 +646,7 @@ void BindNamedpipeFocusState(CMetasequoiaIME *owner, bool *focusResetPending, bo
                              std::atomic<uint64_t> *expectedWorkerFocusToken,
                              std::atomic<bool> *localSessionResetPending, std::atomic<UINT> *localSessionResetToken,
                              std::atomic<bool> *workerCommitReady, std::atomic<uint64_t> *acknowledgedWorkerFocusToken,
-                             std::atomic<HANDLE> *workerPipeHandle, std::atomic<UINT> *workerPipeGeneration,
-                             std::atomic<FanyImeTemporaryJapanese::Policy> *temporaryJapanesePolicy)
+                             std::atomic<HANDLE> *workerPipeHandle, std::atomic<UINT> *workerPipeGeneration)
 {
     boundFocusStateOwner = owner;
     boundFocusResetPending = focusResetPending;
@@ -660,12 +658,6 @@ void BindNamedpipeFocusState(CMetasequoiaIME *owner, bool *focusResetPending, bo
     boundAcknowledgedWorkerFocusToken = acknowledgedWorkerFocusToken;
     boundWorkerPipeHandle = workerPipeHandle;
     boundWorkerPipeGeneration = workerPipeGeneration;
-    boundTemporaryJapanesePolicy = temporaryJapanesePolicy;
-}
-
-FanyImeTemporaryJapanese::Policy GetTemporaryJapanesePolicy()
-{
-    return boundTemporaryJapanesePolicy ? boundTemporaryJapanesePolicy->load(std::memory_order_relaxed) : 0;
 }
 
 void BindNamedpipeWakeEvents(const void *owner, HANDLE workerAckEvent, HANDLE workerPipePublishedEvent)
@@ -694,7 +686,6 @@ void UnbindNamedpipeFocusState(const void *owner)
     boundAcknowledgedWorkerFocusToken = nullptr;
     boundWorkerPipeHandle = nullptr;
     boundWorkerPipeGeneration = nullptr;
-    boundTemporaryJapanesePolicy = nullptr;
     boundWorkerAckEvent = nullptr;
     boundWorkerPipePublishedEvent = nullptr;
 }
@@ -1008,8 +999,6 @@ int CloseNamedpipe()
     negotiatedServerCapabilities = 0;
     // A new Main registration is a new Server session; it learns the state again.
     focusFieldPublishedToken = 0;
-    if (boundTemporaryJapanesePolicy)
-        boundTemporaryJapanesePolicy->store(0, std::memory_order_relaxed);
     ClosePipeHandleIfValid(hPipe);
     ClosePipeHandleIfValid(hFromServerPipe);
     ClosePipeHandleIfValid(hToTsfWorkerThreadPipe);
@@ -1041,28 +1030,10 @@ bool UsesHorizontalArrowSelection()
            SupportsCompositionRestore();
 }
 
-bool UsesDirectHelpcodeEndTrigger()
-{
-    return Global::DirectHelpcodeEndTriggerKeys.load(std::memory_order_relaxed) != 0 && !Global::IsUiLessMode() &&
-           SupportsCompositionRestore();
-}
-
-bool UsesPagingHelpcodeTrigger()
-{
-    return Global::PagingHelpcodeKeys.load(std::memory_order_relaxed) != 0 && !Global::IsUiLessMode() &&
-           SupportsCompositionRestore();
-}
-
 bool SupportsCaretStateIndicator()
 {
     return hPipe && hPipe != INVALID_HANDLE_VALUE &&
            (negotiatedServerCapabilities & FanyImeProtocol::CaretStateIndicator) != 0;
-}
-
-bool SupportsTrilingualCycle()
-{
-    return hPipe && hPipe != INVALID_HANDLE_VALUE &&
-           (negotiatedServerCapabilities & FanyImeProtocol::TrilingualCycle) != 0;
 }
 
 bool SupportsInputStateShortcuts()

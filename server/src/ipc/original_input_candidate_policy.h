@@ -15,19 +15,9 @@ namespace FanyImeIpc
 struct OriginalInputState
 {
     SchemeType scheme = SchemeType::Quanpin;
-    bool english_input_mode = false;
-    bool special_mode_active = false;
     bool creating_word_active = false;
     bool caret_at_end = true;
-    bool candidate_sub_page_active = false;
 };
-
-// 中文模式下由 Shift 产生的 A–Z 大写字母以原样英文输入为先，不能再作为 K/U/T/E/M/S/J/Y/R
-// 这类 Shift 加字母的特殊模式触发键。小写字母、Shift 加标点或数字不受影响。
-inline bool IsShiftUppercaseLetter(bool shift_only, unsigned int virtual_key, unsigned int character) noexcept
-{
-    return shift_only && virtual_key >= 'A' && virtual_key <= 'Z' && character >= L'A' && character <= L'Z';
-}
 
 inline bool IsOriginalInputText(const std::string &input) noexcept
 {
@@ -39,9 +29,8 @@ inline bool IsOriginalInputText(const std::string &input) noexcept
 
 inline bool ShouldOfferOriginalInput(const std::string &input, const OriginalInputState &state) noexcept
 {
-    const bool scheme_accepted = state.scheme == SchemeType::Quanpin || state.scheme == SchemeType::Shuangpin;
-    return scheme_accepted && !state.english_input_mode && !state.special_mode_active && !state.creating_word_active &&
-           !state.candidate_sub_page_active && state.caret_at_end && IsOriginalInputText(input);
+    return state.scheme == SchemeType::Quanpin && !state.creating_word_active && state.caret_at_end &&
+           IsOriginalInputText(input);
 }
 
 inline bool IsOriginalInputCandidate(const WordItem &item) noexcept
@@ -121,18 +110,4 @@ inline bool IsFirstPageFirstBehindOriginalRow(bool original_row_first, int page_
     return original_row_first ? index_in_page <= 1 : index_in_page == 0;
 }
 
-// english 不能为空：首个英文插在第二位，调用方须先判空。
-template <typename Reorder, typename Expand>
-void MergeEnglishIntoMixedList(std::vector<WordItem> &items, std::vector<WordItem> english, Reorder &&reorder,
-                               Expand &&expand)
-{
-    std::optional<WordItem> original = TakeOutOriginalInputCandidate(items);
-    const size_t insert_index = std::min<size_t>(1, items.size());
-    items.insert(items.begin() + static_cast<std::ptrdiff_t>(insert_index), std::move(english.front()));
-    items = ReorderAsOneItemPerWord(std::move(items), reorder, expand);
-    for (size_t index = 1; index < english.size(); ++index)
-        items.push_back(std::move(english[index]));
-    if (original)
-        items.insert(items.begin(), std::move(*original));
-}
 } // namespace FanyImeIpc

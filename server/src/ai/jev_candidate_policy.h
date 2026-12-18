@@ -2,7 +2,6 @@
 
 #include "engine/core/word_item.h"
 #include "engine/core/input_session_types.h"
-#include "engine/common/helpcode_utils.h"
 #include "ipc/traditional_variant_expansion_policy.h"
 #include "jev_client.h"
 #include <algorithm>
@@ -13,6 +12,21 @@
 
 namespace Jev
 {
+inline size_t CountUtf8Chars(const std::string &text)
+{
+    size_t count = 0;
+    for (const unsigned char ch : text)
+        if ((ch & 0xC0) != 0x80) ++count;
+    return count;
+}
+inline size_t CountHanChars(const std::string &text)
+{
+    size_t count = 0;
+    for (const unsigned char ch : text)
+        if ((ch & 0xC0) != 0x80 && ch >= 0xE0) ++count;
+    return count;
+}
+
 inline bool SameQuery(const metasequoia::OnlineQuery &a, const metasequoia::OnlineQuery &b)
 {
     return a.session_id == b.session_id && a.generation == b.generation && a.scheme == b.scheme &&
@@ -37,8 +51,8 @@ inline std::vector<std::string> CandidatePool(const std::vector<WordItem> &items
         return result;
     for (const auto &item : items)
     {
-        if (!IsPoolSource(item) || HelpcodeUtils::count_han_chars(item.word) != syllables ||
-            HelpcodeUtils::count_utf8_chars(item.word) != syllables ||
+        if (!IsPoolSource(item) || CountHanChars(item.word) != syllables ||
+            CountUtf8Chars(item.word) != syllables ||
             std::find(result.begin(), result.end(), item.word) != result.end())
             continue;
         result.push_back(item.word);

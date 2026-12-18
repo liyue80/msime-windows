@@ -154,11 +154,6 @@ void NotifyImeServerCandidateSkinRefresh()
     NotifyImeServer(WM_APPLY_IME_CONFIG, L"CandidateSkinRefresh", 1);
 }
 
-void NotifyImeServerInputSchemeChanged()
-{
-    NotifyImeServer(WM_APPLY_IME_INPUT_SCHEME, L"InputSchemeChanged");
-}
-
 bool NotifyImeServerRestart()
 {
     // No window message carries a restart, so there is no PostMessage fallback

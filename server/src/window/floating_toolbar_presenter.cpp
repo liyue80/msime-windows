@@ -490,9 +490,7 @@ struct FloatingToolbarPresenter::Impl
     int cnEn = 1;
     int doubleSingleByte = 0;
     int punctuation = 1;
-    int englishInputMode = 0;
     int capsLock = 0;
-    int japaneseInputMode = 0;
     // 皮肤的图片模式（[toolbar] mode = "image"）：一整张背景图，按钮按皮肤的坐标摆在上面，
     // 不画底色、描边、阴影、把手与分隔线，窗口裁成背景图不透明部分的形状。
     bool imageMode = false;
@@ -555,7 +553,6 @@ bool FloatingToolbarPresenter::Bind(HWND hwnd)
     impl_->window->AdoptExistingHwnd(hwnd);
     impl_->window->SetStealFocusOnClick(false);
     bound_ = impl_->resources.EnsureForComposition(hwnd);
-    impl_->japaneseInputMode = GetActiveInputMode() == "japanese" ? 1 : 0;
     ApplyTheme();
     FTB_DIAG_LOGF(L"ftb-d2d bind hwnd={:#x} composition={}", reinterpret_cast<uintptr_t>(hwnd), bound_ ? 1 : 0);
     return bound_;
@@ -582,30 +579,13 @@ void FloatingToolbarPresenter::RebuildScene()
     if (impl_->capsLock == 1)
     {
         specs.push_back(TextSpec("status", "caps", L"A", false, [this]() {
-            if (impl_->englishInputMode == 1)
-            {
-                FanyNamedPipe::EnqueueExitEnglishInputModeTask();
-            }
-            else
-            {
-                FanyNamedPipe::EnqueueToolbarLanguageToggleTask(impl_->cnEn == 1);
-            }
+            FanyNamedPipe::EnqueueToolbarLanguageToggleTask(impl_->cnEn == 1);
         }));
     }
     else if (impl_->cnEn != 1)
     {
         specs.push_back(
             GlyphSpec("status", "en", kIconEn, []() { FanyNamedPipe::EnqueueToolbarLanguageToggleTask(false); }));
-    }
-    else if (impl_->englishInputMode == 1)
-    {
-        specs.push_back(TextSpec("status", "en-candidate", L"En", true,
-                                 []() { FanyNamedPipe::EnqueueExitEnglishInputModeTask(); }));
-    }
-    else if (impl_->japaneseInputMode == 1)
-    {
-        specs.push_back(
-            GlyphSpec("status", "ja", kIconJa, []() { FanyNamedPipe::EnqueueToolbarLanguageToggleTask(true); }));
     }
     else
     {
@@ -662,10 +642,6 @@ void FloatingToolbarPresenter::RebuildScene()
     if (items.emoji)
     {
         specs.push_back(GlyphSpec("emoji", "", kIconEmoji, []() { OpenEmojiPanelApplication(); }));
-    }
-    if (items.screen_keyboard)
-    {
-        specs.push_back(GlyphSpec("screen_keyboard", "", kIconKeyboard, []() { OpenKeyboardPanelApplication(); }));
     }
     if (items.settings)
     {
@@ -1050,8 +1026,7 @@ RECT FloatingToolbarPresenter::ShadowInsetsPx(int hostWidthPx, int hostHeightPx,
             clamp(static_cast<float>(hostHeightPx) - std::ceil(bottom * s))};
 }
 
-void FloatingToolbarPresenter::SyncUi(int cnEn, int doubleSingleByte, int punctuation, int englishInputMode,
-                                      int capsLock, int japaneseInputMode)
+void FloatingToolbarPresenter::SyncUi(int cnEn, int doubleSingleByte, int punctuation, int capsLock)
 {
     if (!impl_)
     {
@@ -1060,9 +1035,7 @@ void FloatingToolbarPresenter::SyncUi(int cnEn, int doubleSingleByte, int punctu
     impl_->cnEn = cnEn;
     impl_->doubleSingleByte = doubleSingleByte;
     impl_->punctuation = punctuation;
-    impl_->englishInputMode = englishInputMode;
     impl_->capsLock = capsLock;
-    impl_->japaneseInputMode = japaneseInputMode;
     if (!bound_)
     {
         return;

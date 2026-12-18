@@ -2,10 +2,8 @@
 #include "quanpin_dictionary.h"
 #include "../user_dictionary/user_dictionary_journal.h"
 
-#include "../common/helpcode_utils.h"
 #include "quanpin_query.h"
 #include "quanpin_utils.h"
-#include "../shuangpin/shuangpin_utils.h"
 #include <algorithm>
 #include <climits>
 #include <cstring>
@@ -18,6 +16,13 @@
 
 namespace
 {
+size_t count_han_chars_for_phrase(const std::string &text)
+{
+    size_t count = 0;
+    for (const unsigned char ch : text)
+        if ((ch & 0xC0) != 0x80 && ch >= 0xE0) ++count;
+    return count;
+}
 constexpr size_t kSparsePinyinFallbackThreshold = 8;
 constexpr size_t kSyllableGraphPathLimit = 32;
 constexpr size_t kMaxSyllablesForMultipleSegmentations = 4;
@@ -2321,7 +2326,7 @@ int QuanpinDictionary::store_new_word(const std::string &pinyin, const std::stri
 int QuanpinDictionary::create_word_from_canonical_pinyin(std::string pinyin, std::string word, bool permanent)
 {
     const auto segments = quanpin::split_segments(pinyin);
-    const size_t han_count = HelpcodeUtils::count_han_chars(word);
+    const size_t han_count = count_han_chars_for_phrase(word);
     if (segments.empty() || segments.size() != han_count ||
         std::any_of(segments.begin(), segments.end(), [](const std::string &segment) {
             return segment.empty() || !quanpin::is_complete_pinyin_input(segment);
@@ -2354,7 +2359,7 @@ int QuanpinDictionary::update_weight_by_pinyin_and_word(std::string pinyin, std:
     // 别名拼写（nue/lue 等词库不存在的键）不得承载用户调频数据：改写为标准键，
     // 保证权重更新落在标准字典行上（PRD R3）。
     segments = normalize_umlaut_aliases(std::move(segments));
-    const size_t han_count = HelpcodeUtils::count_han_chars(word);
+    const size_t han_count = count_han_chars_for_phrase(word);
     if (segments.size() > han_count)
         segments.resize(han_count);
     const std::string normalized = quanpin::join_segments(segments);
@@ -2817,7 +2822,7 @@ std::string QuanpinDictionary::build_sql_for_updating_word(std::string pinyin, c
         return "";
     }
 
-    size_t han_cnt = HelpcodeUtils::count_han_chars(word);
+    size_t han_cnt = count_han_chars_for_phrase(word);
     auto segments = cuts.front();
     if (segments.size() > han_cnt)
     {
@@ -2865,7 +2870,7 @@ bool QuanpinDictionary::do_validate(const std::string &key, const std::string &j
         return false;
     }
 
-    const size_t han_count = HelpcodeUtils::count_han_chars(value);
+    const size_t han_count = count_han_chars_for_phrase(value);
     if (jp.size() != han_count)
     {
         return false;
