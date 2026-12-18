@@ -1,4 +1,4 @@
-// 通用功能开关：诊断日志、输入统计、中英与表情混输、候选翻译、云候选、整句联想、各工具模式与剪贴板历史。
+// 通用功能开关：诊断日志、输入统计、云候选、整句联想和模型开关。
 #include "config/ime_config_internal.h"
 #include <atomic>
 #include <string>

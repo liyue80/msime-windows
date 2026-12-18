@@ -56,8 +56,6 @@ selected_text = "#FFFFFF"
 selected_number = "#FFFFFFCC"
 hover = "#07C16033"            # 悬停底色（网格里的候选也用它）
 show_selected_bar = false
-translation = "#529CCA"
-selected_translation = "#FFFFFFCC"
 
 [candidate.dark.menu]
 background = "#1F1F1F"
@@ -79,8 +77,6 @@ selected_text = "#FFFFFF"
 selected_number = "#FFFFFFCC"
 hover = "#07C16024"
 show_selected_bar = false
-translation = "#0B6E99"
-selected_translation = "#FFFFFFCC"
 
 [candidate.light.menu]
 background = "#FFFFFF"

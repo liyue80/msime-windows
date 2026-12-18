@@ -371,11 +371,10 @@ bool matches_mixed_segments(const std::string &key, const Segments &segments, Qu
             return false;
         }
 
-        const bool is_strict_shuangpin_initial = false;
         (void)source;
         // 全拼把 zh/ch/sh 当声母段时按声母比，而不是整段相等：zhg 的 zh 要认 zhang。
         const bool is_quanpin_two_letter_initial = source == QuerySource::Quanpin && is_two_letter_initial(expected);
-        if (expected.size() == 1 || is_strict_shuangpin_initial || is_quanpin_two_letter_initial)
+        if (expected.size() == 1 || is_quanpin_two_letter_initial)
         {
             if (is_quanpin_two_letter_initial)
             {
@@ -906,7 +905,7 @@ std::vector<KeyedQueryItem> query_single_cut_keyed(sqlite3 *db, const Segments &
         return merge_jianpin_into_prefix(std::move(prefix_rows), std::move(jianpin_rows), limit);
     }
 
-    // 双拼保持原有分层：前缀命中即返回，简拼只在空手时兜底。
+    // 前缀命中即返回，简拼只在空手时兜底。
     rows = run_keyed_query(db, prefix_sql, key_prefix, key_prefix_upper_bound, limit);
     if (!rows.empty())
     {
@@ -980,7 +979,7 @@ std::vector<KeyedQueryItem> query_single_cut_keyed(sqlite3 *db,
         return merge_jianpin_into_prefix(std::move(prefix_rows), std::move(jianpin_rows), limit);
     }
 
-    // 双拼保持原有分层：前缀命中即返回，简拼只在空手时兜底。
+    // 前缀命中即返回，简拼只在空手时兜底。
     rows = run_keyed_query(db, statement_cache, prefix_sql, key_prefix, key_prefix_upper_bound, limit);
     if (!rows.empty())
     {

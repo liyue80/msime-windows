@@ -8,7 +8,6 @@ namespace FanyImeInputStateShortcuts
 using FanyImeKeyChord::Binding;
 enum class Action : unsigned
 {
-    EnglishCandidates = 1,
     FullWidth = 2,
     Punctuation = 3
 };
@@ -17,9 +16,8 @@ struct Definition
     Action action;
     std::string_view key, label, defaultBinding, editor;
 };
-inline constexpr std::array<Definition, 3> Definitions = {
-    {{Action::EnglishCandidates, "toggle_english_candidates", "英文候选", "Ctrl+Shift+KeyE", "englishCandidatesHotkey"},
-     {Action::FullWidth, "toggle_full_width", "全角 / 半角", "Ctrl+Shift+Space", "fullWidthHotkey"},
+inline constexpr std::array<Definition, 2> Definitions = {
+    {{Action::FullWidth, "toggle_full_width", "全角 / 半角", "Ctrl+Shift+Space", "fullWidthHotkey"},
      {Action::Punctuation, "toggle_punctuation", "中英文标点", "Ctrl+Period", "punctuationHotkey"}}};
 using Values = std::array<std::string_view, Definitions.size()>;
 inline constexpr Values Defaults()

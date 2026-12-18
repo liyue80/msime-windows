@@ -23,7 +23,7 @@ std::filesystem::path ExecutableDirectory()
 } // namespace
 
 // cpp-pinyin 的词典由 CMake 的 POST_BUILD 拷到设置程序可执行文件旁的 dict\。现在只有设置进程
-// 用它（导入词条时给纯中文词注音）：U 模式候选的读音随拆字表烘进来，Server 不再加载这份词典。
+// 用它（导入词条时给纯中文词注音）。
 // 词典缺失或损坏时 cpp-pinyin 会抛出，这里吞掉并留空实例——初始化失败不能把设置页打崩。
 Pinyin::Pinyin *Engine()
 {

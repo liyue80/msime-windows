@@ -34,10 +34,7 @@ try {
         'windows/image/msime.ico',
         'windows/image/profile-icons/logo-v2.ico',
         'windows/image/profile-icons/logo-v2.svg',
-        'engine/helpcode/helpcodes/helpcode.txt',
-        'engine/radical/decomposition.txt',
         'engine/googlepinyinime-rev/data/dict_pinyin.dat',
-        'MetasequoiaImeDict/source/mozc_dictionary_oss/README.txt',
         # 仓库里有 sc.lm 也不能进安装包，见下面的断言。
         'language-model/sc.lm',
         'language-model/NOTICE.md',
@@ -60,17 +57,11 @@ try {
 import sqlite3, struct, sys
 from pathlib import Path
 out = Path(sys.argv[1])
-with sqlite3.connect(out / "english.db") as db:
-    db.execute("CREATE TABLE english_words(word TEXT,display TEXT,weight INTEGER,PRIMARY KEY(word,display))")
 with sqlite3.connect(out / "msime.db") as db:
     db.execute("CREATE TABLE tbl_1_n(key TEXT, jp TEXT, value TEXT, weight INTEGER DEFAULT 0)")
     db.execute("INSERT INTO tbl_1_n VALUES ('ni', 'n', '你', 100)")
 with sqlite3.connect(out / "others.db") as db:
     db.execute("CREATE TABLE emoji(emoji TEXT NOT NULL, category TEXT NOT NULL)")
-strings = "あ亜".encode()
-(out / "dict_japanese.dat").write_bytes(b"MSJPDT1\0" + struct.pack("<IIII", 1, 1, 1, 0)
-    + struct.pack("<QQQQ", 56, 76, 78, len(strings)) + struct.pack("<IHIHHHi", 0, 3, 3, 3, 0, 0, 10)
-    + struct.pack("<h", 0) + strings)
 '@ (Join-Path $fixture 'MetasequoiaImeDict/out')
     if ($LASTEXITCODE -ne 0) { throw 'Failed to create packaging fixture' }
     & (Join-Path $installer 'Prepare-PackageFiles.ps1') -RepoRoot $fixture -TargetVersion '2026.9.1' -IncludeSymbols
@@ -87,18 +78,17 @@ strings = "あ亜".encode()
                          'tsf_dll/64/MetasequoiaImeTsf.dll', 'tsf_dll/64/MetasequoiaImeTsf.pdb',
                          'server_exe/MetasequoiaImeServer.pdb',
                          'server_exe/MetasequoiaImeDictionaryReplay.pdb',
-                         'app_data/helpcodes/helpcode.txt', 'app_data/radical/decomposition.txt',
                          'default_skins/fluent/skin.toml',
                          'THIRD_PARTY_NOTICES.txt', 'LICENSE.txt', 'MetasequoiaImeTip.ico')) {
         if (-not (Test-Path (Join-Path $installer $file))) { throw "Missing packaged file: $file" }
     }
     # 词库以文本源进包，安装时由 MetasequoiaImeDictionaryBuild.exe 还原；SQLite 文件本身不能再进 app_data。
-    foreach ($file in @('dictionary_source/msime.dump', 'dictionary_source/english.dump', 'dictionary_source/others.dump',
-                         'dictionary_source/dict_japanese.tokens', 'dictionary_source/dict_japanese.connection',
+    foreach ($file in @('dictionary_source/msime.dump', 'dictionary_source/others.dump',
+                         'dictionary_source/dictionary-manifest.json',
                          'server_exe/MetasequoiaImeDictionaryBuild.exe')) {
         if (-not (Test-Path (Join-Path $installer $file))) { throw "Missing packaged file: $file" }
     }
-    foreach ($file in @('msime.db', 'english.db', 'others.db', 'dict_japanese.dat')) {
+    foreach ($file in @('msime.db', 'others.db')) {
         if (Test-Path (Join-Path $installer "app_data/$file")) { throw "Packaged the built dictionary file $file instead of its text source" }
     }
     $issForBuild = [IO.File]::ReadAllText((Join-Path $installer 'msime_setup.iss'))
@@ -131,7 +121,8 @@ strings = "あ亜".encode()
         throw 'MyTsfRoot32/MyTsfRoot64 must point into the system directories'
     }
     # 词格语言模型 sc.lm 不随包发布（约 24 MB，几乎压不动），本地生成过也不能进安装包。
-    foreach ($file in @('app_data/sc.lm', 'app_data/libime-lm-NOTICE.md')) {
+    foreach ($file in @('app_data/sc.lm', 'app_data/libime-lm-NOTICE.md', 'app_data/helpcodes', 'app_data/radical',
+                         'app_data/shuangpin', 'app_data/english.db', 'app_data/dict_japanese.dat')) {
         if (Test-Path (Join-Path $installer $file)) { throw "Packaged the retired language model file $file" }
     }
     # 神经整句效果档模型由设置页按需下载，仓库的 neural-model/ 里有它也不能进安装包。

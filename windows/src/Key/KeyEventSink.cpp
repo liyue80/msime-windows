@@ -249,23 +249,6 @@ UINT CaptureIpcModifiers()
 
 // Ctrl+Shift+E, without Alt: the only chord a Server without InputStateShortcuts
 // recognizes, sent to it as a plain KeyEvent.
-static bool IsLegacyEnglishInputModeToggle(UINT code, UINT modifiers)
-{
-    return code == 'E' && (modifiers & 0b00000111u) == 0b00000011u;
-}
-
-bool IsEnglishInputModeToggle(UINT code, UINT modifiers)
-{
-    if ((modifiers & FanyImeKeyChord::Control) == 0)
-        return false;
-    if (!SupportsInputStateShortcuts())
-        return IsLegacyEnglishInputModeToggle(code, modifiers);
-    if ((GetAsyncKeyState(VK_LWIN) & 0x8000) || (GetAsyncKeyState(VK_RWIN) & 0x8000))
-        modifiers |= FanyImeKeyChord::Win;
-    return FanyUtils::ReadConfiguredSwitchLanguageHotkeys().input_state.Match(code, modifiers) ==
-           FanyImeInputStateShortcuts::Action::EnglishCandidates;
-}
-
 // Full-width and punctuation toggles are projected by the preserved-key FIFO, so they
 // may join it while text is pending; otherwise the deferred classifier would hand the
 // chord to the application.
@@ -273,28 +256,6 @@ static bool CanQueueHotkeyBehindBarrier(REFGUID hotkeyGuid)
 {
     return IsEqualGUID(hotkeyGuid, Global::MetasequoiaIMEGuidPunctuationPreserveKey) ||
            IsEqualGUID(hotkeyGuid, Global::MetasequoiaIMEGuidDoubleSingleBytePreserveKey);
-}
-
-// Ctrl+Enter, without Shift/Alt/Windows: commit the translation shown to the right of the
-// highlighted candidate. The Server decides what that is (one translation commits directly,
-// several open a second candidate list), so this only has to reach it as a candidate key.
-// Both translation chords are always on; only the glosses' own switch can turn them off. With
-// the glosses off there is nothing to commit, and eating the chord would take Ctrl+Enter away
-// from a chat box's "send" -- or Ctrl+1 from a tab switch -- for nothing in exchange.
-bool IsTranslationCommitShortcut(UINT code, UINT modifiers)
-{
-    return code == VK_RETURN && (modifiers & 0b00000111u) == 0b00000010u && (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 &&
-           (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 && FanyUtils::ReadConfiguredCandidateTranslationsEnabled();
-}
-
-// Ctrl+1..9 commits the translation of the candidate at that page position; Ctrl+Enter is the
-// highlighted counterpart. Numpad digits count too. Shift+digit is deliberately not a chord: in
-// most hosts it is the shifted symbol on the key (Shift+1 types '!'), so it stays the host's.
-bool IsTranslationDigitShortcut(UINT code, UINT modifiers)
-{
-    const bool digit = (code >= L'1' && code <= L'9') || (code >= VK_NUMPAD1 && code <= VK_NUMPAD9);
-    return digit && (modifiers & 0b00000111u) == 0b00000010u && (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 &&
-           (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 && FanyUtils::ReadConfiguredCandidateTranslationsEnabled();
 }
 
 bool IsPinyinCommitShortcut(UINT code, UINT modifiers)
@@ -401,7 +362,6 @@ bool CMetasequoiaIME::_ApplyBackspaceHoldGuard(WPARAM wParam, LPARAM lParam)
 void CMetasequoiaIME::_ApplyCapsLockKeyDownSideEffects(bool capsLockEnabled)
 {
     Global::CapsLockEnabled.store(capsLockEnabled, std::memory_order_relaxed);
-    _RequestLanguageBarCapsIconRefresh();
     if (_deferredKeyProjectionValid)
     {
         // Keys queued before this edge keep their classification; keys after
@@ -525,29 +485,14 @@ BOOL CMetasequoiaIME::_IsKeyEaten(         //
             }
             return TRUE;
         }
-        // Keep the Chinese compartment open: this only toggles the
-        // Server-owned English candidate sub-mode.
-        if (!_serverUnavailableFallbackActive && IsEnglishInputModeToggle(*pCodeOut, shortcutModifiers))
-        {
-            if (pKeyState)
-            {
-                pKeyState->Category = CATEGORY_COMPOSING;
-                pKeyState->Function = FUNCTION_TOGGLE_ENGLISH_CANDIDATES;
-            }
-            return TRUE;
-        }
-
-        // Ctrl+Enter commits the translation shown next to the highlighted candidate, Ctrl+1..9
-        // the translation of the candidate at that position. Shift+Enter commits the Server's
-        // converted spelling, including compositions without candidates, unless the user turned
-        // that chord off in settings -- then it must fall through to the plain Enter path.
+        // Shift+Enter commits the Server's converted spelling, including compositions without
+        // candidates, unless the user turned that chord off in settings -- then it must fall through
+        // to the plain Enter path.
         // Ctrl+Shift+Enter looks the highlighted candidate up in DR Dict; the Server answers without
         // committing. (The preedit lookup, Ctrl+Alt+Enter, is caught by the Server's keyboard hook:
         // Chromium hosts never hand Alt chords to TSF.)
         if (!freshCompositionState &&
-            ((_candidateMode != CANDIDATE_NONE && (IsTranslationCommitShortcut(*pCodeOut, shortcutModifiers) ||
-                                                   IsTranslationDigitShortcut(*pCodeOut, shortcutModifiers))) ||
-             (!_serverUnavailableFallbackActive && _candidateMode != CANDIDATE_NONE &&
+            ((!_serverUnavailableFallbackActive && _candidateMode != CANDIDATE_NONE &&
               IsDictionaryCandidateLookupShortcut(*pCodeOut, shortcutModifiers)) ||
              (!_serverUnavailableFallbackActive && pCompositionProcessorEngine->GetVirtualKeyLength() > 0 &&
               IsPinyinCommitShortcut(*pCodeOut, shortcutModifiers))))
@@ -1343,12 +1288,8 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
         // 检查是否应该跳过发送此键到服务器，由于长度限制。
         // 当达到限制时，我们只阻止字符输入键（FUNCTION_INPUT）。
         // 这允许功能键如 Backspace、Space、Enter 仍然工作。
-        // 翻页键触发辅助码交给 Server 的字母同样会让输入串变长，进了辅助码还多一个末尾段开头，要留两个位置。
-        const bool pagingHelpcodeLetter =
-            KeystrokeState.Function == FUNCTION_SERVER_COMPOSITION_REWRITE && code >= 'A' && code <= 'Z';
-        const DWORD_PTR growth = pagingHelpcodeLetter ? 2 : 1;
-        if ((KeystrokeState.Function == FUNCTION_INPUT || pagingHelpcodeLetter) &&
-            _pCompositionProcessorEngine->GetVirtualKeyLength() + growth > MAX_PINYIN_LENGTH)
+        if (KeystrokeState.Function == FUNCTION_INPUT &&
+            _pCompositionProcessorEngine->GetVirtualKeyLength() + 1 > MAX_PINYIN_LENGTH)
         {
             // 这个键仍然被吃掉（以防止它到达应用程序），
             // 但我们不把它发送到 server 端，也不进一步处理它。
@@ -1368,16 +1309,6 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
         {
             // The transport may have been replaced by an older Server after
             // TestKeyDown owned this key. Do not send it as ordinary input.
-            return KeyDownDispatchResult::Complete;
-        }
-        // Without the capability the toggle goes out as the legacy KeyEvent. A custom
-        // chord queued before a reconnect to such a Server has no legacy form.
-        const bool sendInputStateAction =
-            KeystrokeState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES && SupportsInputStateShortcuts();
-        if (KeystrokeState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES && !sendInputStateAction &&
-            !IsLegacyEnglishInputModeToggle(code, capturedModifiers))
-        {
-            _ResetSessionAfterFailure(DeferredKeyFailureKind::Resync);
             return KeyDownDispatchResult::Complete;
         }
         Global::Keycode = code;
@@ -1436,11 +1367,7 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                                 L"", KeyEventPayloadWriteMask(includeCaretAnchor));
 
         PerfTimer sendKeyEventTimer;
-        const KeyEventSendResult sendResult = SendKeyEventToUIProcess(
-            &requestId,
-            sendInputStateAction ? static_cast<unsigned>(FanyImeInputStateShortcuts::Action::EnglishCandidates) : 0);
-        if (KeystrokeState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES)
-            KeystrokeState.Function = FUNCTION_CANCEL;
+        const KeyEventSendResult sendResult = SendKeyEventToUIProcess(&requestId, 0);
         if (KeystrokeState.Function == FUNCTION_TOGGLE_CHARACTER_SET)
         {
             // No document edit or response is needed. In particular, an ambiguous
@@ -1467,12 +1394,7 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             return KeyDownDispatchResult::Complete;
         }
 
-        // FUNCTION_SERVER_COMPOSITION_REWRITE shares the path: its reply is either the rewritten composition
-        // (CompositionRestored, applied by the handler) or, for a guide key the Server cannot rewrite, the
-        // punctuation commit -- both with the committing reply budget, since that punctuation may commit.
-        if ((KeystrokeState.Function == FUNCTION_SERVER_CANDIDATE_KEY ||
-             KeystrokeState.Function == FUNCTION_SERVER_COMPOSITION_REWRITE) &&
-            _msgWndHandle)
+        if (KeystrokeState.Function == FUNCTION_SERVER_CANDIDATE_KEY && _msgWndHandle)
         {
             _PostAsyncKeyRequest(WM_AsyncServerCandidateKey, code, wch, requestId, {}, 0, 0, deferredReplayToken);
             return deferredReplayToken != 0 ? KeyDownDispatchResult::AwaitingCompletion

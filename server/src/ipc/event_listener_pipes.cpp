@@ -514,8 +514,7 @@ void MainPipeClientThread(HANDLE clientPipe, uint64_t handlerId)
         }
 
         if (pipeData.event_type == FanyImePipeEventType::InputStateAction &&
-            (!ClientNegotiatedInputStateShortcuts(clientId) ||
-             pipeData.keycode != static_cast<unsigned>(FanyImeInputStateShortcuts::Action::EnglishCandidates)))
+            !ClientNegotiatedInputStateShortcuts(clientId))
             continue;
 
         PipeClientActivation activation = GetActivePipeClient();
@@ -961,23 +960,7 @@ void AuxPipeEventListenerLoopThread()
                 // Aux normally carries session-less UI notifications. Terminal
                 // deactivation is the one lifecycle exception: it is a bounded,
                 // token-checked fallback for a failed Main-pipe teardown write.
-                int left = 0;
-                int top = 0;
-                int right = 0;
-                int bottom = 0;
-                if (swscanf_s(message.c_str(), L"LangbarRightClick|%d|%d|%d|%d", &left, &top, &right, &bottom) == 4)
-                {
-                    FanyImeNamedpipeData pipeData = {};
-                    pipeData.event_type = FanyImePipeEventType::LangbarRightClick;
-                    pipeData.point[0] = left;
-                    pipeData.point[1] = top;
-                    pipeData.keycode = static_cast<UINT>(right);
-                    pipeData.modifiers_down = static_cast<UINT>(bottom);
-                    // client_id/epoch stay 0 so WorkerThread skips active-client
-                    // gating and never activates a suspended TIP for a menu click.
-                    EnqueueTask(TaskType::LangbarRightClick, pipeData, 0);
-                }
-                else if (message == L"RestartServer")
+                if (message == L"RestartServer")
                 {
                     // Settings runs in its own process, so the restart it offers for
                     // backend changes has to travel the same cross-integrity Aux path

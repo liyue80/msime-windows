@@ -13,8 +13,6 @@
         <include path="MetasequoiaImeDictionaryReplay.exe" />
         <include path="MetasequoiaImeDictionaryBuild.exe" />
         <include path="MetasequoiaImeEmojiPanel.exe" />
-        <include path="MetasequoiaImeKeyboardPanel.exe" />
-        <include path="MetasequoiaImeHandwritingPanel.exe" />
         <include path="MetasequoiaImeSettings.exe" />
         <for-each>
           <authenticode-sign />

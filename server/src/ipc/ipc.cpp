@@ -813,8 +813,7 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
     const auto protocol = FanyImeProtocol::Negotiate(
         hello, FanyImeProtocol::Capabilities | FanyImeProtocol::CharacterSetShortcut |
                    FanyImeProtocol::CompositionRestore | FanyImeProtocol::CaretStateIndicator |
-                   FanyImeProtocol::TrilingualCycle | FanyImeProtocol::InputStateShortcuts |
-                   FanyImeProtocol::TemporaryJapaneseLongVowel | FanyImeProtocol::ServerCompositionCancel |
+                   FanyImeProtocol::InputStateShortcuts | FanyImeProtocol::ServerCompositionCancel |
                    FanyImeProtocol::FocusFieldAttestation | FanyImeProtocol::VoiceInsertReceipt);
     std::lock_guard lock(g_pipe_clients_mutex);
     auto it = g_pipe_clients.find(hello.client_id);

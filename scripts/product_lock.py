@@ -30,8 +30,8 @@ DICTIONARY_REPOSITORY = "metasequoiaime/MSIME-Engine"
 
 # The tip, the server, the GUI framework, the pages, the installer and now the engine are all
 # components of this repository, so a commit of this repository already pins them and there is
-# nothing left to lock. The helpcodes live in the engine, so they are pinned the same way. What
-# survives is the dictionary release alone, which is fetched at build time rather than built here.
+# nothing left to lock. The dictionary release alone
+# survives, which is fetched at build time rather than built here.
 #
 # The engine's upstream provenance is recorded in engine/UPSTREAM.md, not here. A lock entry would
 # claim the tree still matches an upstream commit, and a Windows-specific fix to engine/ makes that
@@ -39,10 +39,7 @@ DICTIONARY_REPOSITORY = "metasequoiaime/MSIME-Engine"
 # gitlink to compare against.
 REPOSITORIES: dict[str, str] = {}
 ROOT_COMPONENTS = ()
-ASSETS = {
-    "msime.db", "english.db", "others.db", "dict_japanese.dat",
-    "mozc_dictionary_oss_README.txt", "SHA256SUMS.txt",
-}
+ASSETS = {"msime.db", "others.db"}
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 TAG = re.compile(r"dict-[A-Za-z0-9._-]+\Z")
@@ -72,9 +69,8 @@ def validate(data: dict) -> dict:
     if not SHA.fullmatch(dictionary.get("source_commit", "")):
         raise ValueError("Dictionary source_commit must be a full immutable commit SHA")
     assets = dictionary.get("assets", {})
-    expected_assets = ASSETS if dictionary['tag'] == LEGACY_DICTIONARY_TAG else ASSETS | {PRODUCT_MANIFEST}
-    if set(assets) != expected_assets:
-        raise ValueError("Dictionary lock must include all databases, model, notice and checksums")
+    if set(assets) != ASSETS:
+        raise ValueError("Dictionary lock must include the pinyin and misc databases")
     for name, digest in assets.items():
         if not DIGEST.fullmatch(digest):
             raise ValueError(f"Invalid SHA256 for {name}")
@@ -167,9 +163,6 @@ def fetch_dictionaries(staging: Path, data: dict) -> None:
         target.mkdir(exist_ok=True)
         for name in sorted(data["dictionary"]["assets"]):
             shutil.copyfile(incoming / name, target / name)
-    notice = staging / "MetasequoiaImeDict" / "source" / "mozc_dictionary_oss" / "README.txt"
-    notice.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(target / "mozc_dictionary_oss_README.txt", notice)
 
 
 def api(endpoint: str) -> dict:
@@ -188,7 +181,7 @@ def refresh(tag: str, refs: list[str]) -> dict:
         raise ValueError("Cannot lock an unpublished dictionary release")
     assets = {}
     for asset in release["assets"]:
-        if asset["name"] in ASSETS | {PRODUCT_MANIFEST}:
+        if asset["name"] in ASSETS:
             digest = asset.get("digest") or ""
             if not digest.startswith("sha256:"):
                 raise ValueError(f"Release asset has no SHA256 digest: {asset['name']}")

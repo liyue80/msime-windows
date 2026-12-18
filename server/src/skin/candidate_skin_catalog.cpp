@@ -98,7 +98,6 @@ void AdaptSharedBase(Package &package)
     FillColor(colors.hover, WithAlpha(colors.text, base->text, "0F"));
     FillColor(colors.selectedText, colors.accent);
     FillColor(colors.selectedNumber, colors.number);
-    FillColor(colors.translation, colors.number);
     // 菜单与工具栏默认跟随最终候选配色，各自显式设置的颜色始终优先。
     FillColor(colors.menuBackground, colors.surface);
     FillColor(colors.menuBorder, colors.border);
@@ -312,17 +311,12 @@ bool ReadColors(const toml::table *table, CandidateColors &out)
     if (!ReadCssColor(*table, "accent", out.accent) || !ReadCssColor(*table, "selected", out.selected) ||
         !ReadCssColor(*table, "hover", out.hover) || !ReadCssColor(*table, "surface", out.surface) ||
         !ReadCssColor(*table, "border", out.border) || !ReadCssColor(*table, "text", out.text) ||
-        !ReadCssColor(*table, "number", out.number) || !ReadCssColor(*table, "translation", out.translation) ||
-        !ReadCssColor(*table, "translation_pos", out.translationPos) ||
-        !ReadCssColor(*table, "translation_separator", out.translationSeparator) ||
+        !ReadCssColor(*table, "number", out.number) ||
         !ReadCssColor(*table, "candidate_text", out.candidateText) ||
         !ReadCssColor(*table, "preedit_text", out.preeditText) ||
         !ReadCssColor(*table, "preedit_caret", out.preeditCaret) ||
         !ReadCssColor(*table, "selected_text", out.selectedText) ||
         !ReadCssColor(*table, "selected_number", out.selectedNumber) ||
-        !ReadCssColor(*table, "selected_translation", out.selectedTranslation) ||
-        !ReadCssColor(*table, "selected_translation_pos", out.selectedTranslationPos) ||
-        !ReadCssColor(*table, "selected_translation_separator", out.selectedTranslationSeparator) ||
         !ReadCssColor(*table, "selected_bar", out.selectedBar) ||
         !ReadCssColor(*table, "preedit_background", out.preeditBackground) ||
         !ReadCssColor(*table, "preedit_divider", out.preeditDivider) ||
@@ -1301,7 +1295,7 @@ bool IsAnimatableImagePath(const std::string &path)
 
 const std::vector<std::string> *ToolbarButtonStates(const std::string &key)
 {
-    static const std::vector<std::string> status = {"cn", "en", "ja", "caps", "en-candidate"};
+    static const std::vector<std::string> status = {"cn", "en", "caps"};
     static const std::vector<std::string> fullwidth = {"full", "half"};
     static const std::vector<std::string> punctuation = {"cn", "en"};
     static const std::vector<std::string> characterSet = {"simplified", "traditional"};
@@ -1314,7 +1308,7 @@ const std::vector<std::string> *ToolbarButtonStates(const std::string &key)
         return &punctuation;
     if (key == "character_set")
         return &characterSet;
-    if (key == "emoji" || key == "screen_keyboard" || key == "settings")
+    if (key == "emoji" || key == "settings")
         return &stateless;
     return nullptr;
 }

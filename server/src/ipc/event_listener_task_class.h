@@ -13,7 +13,6 @@ enum class TaskType
     HideCaretState,
     MoveCandidate,
     ImeKeyEvent,
-    LangbarRightClick,
     IMESwitch,
     PuncSwitch,
     DoubleSingleByteSwitch,

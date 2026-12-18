@@ -16,22 +16,6 @@ void ApplyColors(const CandidateSkinCatalog::CandidateColors &colors, CandSkinTo
     apply(colors.selectedBar, tokens.selectedBar);
     apply(colors.selectedText, tokens.rowTextSelected);
     apply(colors.selectedNumber, tokens.rowLabelSelected);
-    // 换了翻译色就不再用下层（基底）的词性/分隔符配色：普通行回到与翻译同色，选中行跟随 selected_translation。
-    if (!colors.translation.empty())
-    {
-        tokens.translationPos = D2D1::ColorF(0, 0.0f);
-        tokens.translationSeparator = D2D1::ColorF(0, 0.0f);
-    }
-    if (!colors.selectedTranslation.empty())
-    {
-        apply(colors.selectedTranslation, tokens.rowTranslationSelected);
-        tokens.rowTranslationPosSelected = tokens.rowTranslationSelected;
-        tokens.rowTranslationSeparatorSelected = tokens.rowTranslationSelected;
-    }
-    apply(colors.translationPos, tokens.translationPos);
-    apply(colors.translationSeparator, tokens.translationSeparator);
-    apply(colors.selectedTranslationPos, tokens.rowTranslationPosSelected);
-    apply(colors.selectedTranslationSeparator, tokens.rowTranslationSeparatorSelected);
     apply(colors.preeditBackground, tokens.preeditBackground);
     apply(colors.preeditDivider, tokens.preeditDivider);
     apply(colors.pageArrowDivider, tokens.pagerDivider);
@@ -43,7 +27,6 @@ void ApplyColors(const CandidateSkinCatalog::CandidateColors &colors, CandSkinTo
     apply(colors.selected, tokens.selected);
     apply(colors.hover, tokens.hover);
     apply(colors.number, tokens.number);
-    apply(colors.translation, tokens.translation);
     if (colors.showSelectedBar.has_value())
     {
         tokens.showSelectedBar = *colors.showSelectedBar;

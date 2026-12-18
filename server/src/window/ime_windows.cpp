@@ -4,7 +4,6 @@
 #include "ime_windows.h"
 #include "window/candidate_presenter.h"
 #include "window/floating_toolbar_presenter.h"
-#include "window/tray_menu_presenter.h"
 #include "defines/defines.h"
 #include "defines/globals.h"
 #include <algorithm>
@@ -170,11 +169,6 @@ std::wstring DescribeCandidateHostState()
     return fmt::format(L"logical_shown={} {}", ::is_global_wnd_cand_shown, DescribeHostWindowState(::global_hwnd));
 }
 
-std::wstring DescribeTrayMenuHostState()
-{
-    return DescribeHostWindowState(::global_hwnd_menu);
-}
-
 namespace
 {
 
@@ -291,46 +285,11 @@ int CreateCandidateWindow(HINSTANCE hInstance)
     FanyNamedPipe::ReplayDeferredClientActivation();
 
     //
-    // 任务栏托盘区的菜单窗口
-    //
-    // Like the candidate window, the presenter's DirectComposition visual is
-    // the only content. A layered host also kept a GDI redirection surface that
-    // nothing paints: after a resize it could hold stale video memory, which
-    // showed through the transparent shadow margin.
-    dwExStyle = WS_EX_NOREDIRECTIONBITMAP |                   //
-                WS_EX_TOOLWINDOW |                            //
-                WS_EX_NOACTIVATE;                             //
-                                                              // WS_EX_TOPMOST;              //
-    HWND hwnd_menu = CreateWindowEx(                          //
-        dwExStyle,                                            //
-        szWindowClass,                                        //
-        lpWindowNameMenu,                                     //
-        WS_POPUP,                                             //
-        200,                                                  //
-        200,                                                  //
-        static_cast<int>((::MENU_WINDOW_WIDTH)*scale),        //
-        static_cast<int>((::MENU_WINDOW_HEIGHT * 2) * scale), //
-        nullptr,                                              //
-        nullptr,                                              //
-        hInstance,                                            //
-        nullptr                                               //
-    );                                                        //
-    if (!hwnd_menu)
-    {
-#ifdef FANY_DEBUG
-        (void)0;
-#endif
-        return 1;
-    }
-    ::global_hwnd_menu = hwnd_menu;
-    TrayMenuPresenter::Instance().Bind(hwnd_menu);
-
-    //
     // floating toolbar 窗口
     //
     ::FTB_WND_WIDTH = ConfiguredFloatingToolbarWidth();
     ::FTB_WND_HEIGHT = ConfiguredFloatingToolbarHeight();
-    // Same as the tray menu: no redirection surface under the composition
+    // No redirection surface under the composition
     // visual. The auto-hide fade goes through the presenter's opacity.
     dwExStyle = WS_EX_NOREDIRECTIONBITMAP | //
                 WS_EX_TOOLWINDOW |          //
@@ -384,7 +343,6 @@ int CreateCandidateWindow(HINSTANCE hInstance)
     // Cloaked show: the hosts are on a real monitor but invisible to the user
     // until their presenters uncloak them.
     ShowHostWindowCloaked(hwnd_cand);
-    ShowHostWindowCloaked(hwnd_menu);
     ShowHostWindowCloaked(hwnd_ftb);
     ApplyConfiguredFloatingToolbarVisibility(L"startup");
     UpdateWindow(hwnd_ftb);
@@ -463,12 +421,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
     if (hwnd == ::global_hwnd)
     {
         return WndProcCandWindow(hwnd, message, wParam, lParam);
-    }
-
-    /* tray icon 菜单窗口 */
-    if (hwnd == ::global_hwnd_menu)
-    {
-        return WndProcMenuWindow(hwnd, message, wParam, lParam);
     }
 
     /* floating toolbar 窗口 */

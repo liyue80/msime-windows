@@ -93,7 +93,6 @@ void QueueTsfHostWindowDiagnostic(_In_z_ const wchar_t *event, const std::wstrin
 int SendHideCandidateWndEventToUIProcess();
 int SendShowCandidateWndEventToUIProcess();
 int SendMoveCandidateWndEventToUIProcess();
-int SendLangbarRightClickEventToUIProcess(const RECT *prcArea);
 int SendIMEActivationEventToUIProcessViaNamedPipe();
 int SendIMEDeactivationEventToUIProcessViaNamedPipe();
 int SendClientActivatedEventToServerViaNamedPipe(uint64_t focusToken);
@@ -127,7 +126,6 @@ int SendHideCandidateWndEventToUIProcessViaNamedPipe();
 int SendHideCaretStateEventToUIProcessViaNamedPipe();
 int SendShowCandidateWndEventToUIProcessViaNamedPipe();
 int SendMoveCandidateWndEventToUIProcessViaNamedPipe();
-int SendLangbarRightClickEventToUIProcessViaNamedPipe(const RECT *prcArea);
 // Best-effort read of the Server-published current candidate page (comma-
 // separated). Used in UILess mode so ITfCandidateListUIElement::GetString can
 // return real candidates after PrepareCandidateList has written shared memory.
@@ -296,27 +294,7 @@ inline std::atomic<unsigned> EnumerationCommaKeys{FanyImeEnumerationComma::kLega
 // 横排候选时左右方向键移动高亮（Server 发 HorizontalArrowSelectionChanged）。开着时候选态下的左右键交给 Server
 // 决定移高亮还是移光标，TSF 只应用回复；Server 连上之前和旧 Server 都是关，左右键照旧本地移光标。
 inline std::atomic_bool HorizontalArrowSelectionEnabled{false};
-// 双拼句中辅助码开着、勾了反引号且当前是双拼：组合中的反引号按
-// engine/contracts/mid_sentence_helpcode.h 的形状规则当编码键吃掉，见 CompositionProcessorEngine_KeyClassify.cpp。
-// 同上，换成分号触发键（设置里多选）。分号触发的段在按键缓冲里同样记成反引号。
-// 句中辅助码的大写触发生效：完整音节后的大写字母自己开一段。字母键照常吃，只改变反引号/分号与 ; 韵母
-// 判断时这一节怎么数（大写段不算键），规则见 engine/contracts/mid_sentence_helpcode.h。
-// 双拼末尾辅助码（间接）此刻生效的触发键，FanyImeEndHelpcode::kBacktick / kSemicolon / kUppercase 的组合。
-// 反引号、分号在输入末尾能开一段时当编码键吃掉，缓冲里记成 kEndMarker；大写位只改变 ; 韵母等判断时这一节
-// 怎么数。规则见 engine/contracts/mid_sentence_helpcode.h。
-// 双拼直接辅助码（万象式）开着且当前是双拼：四码后的 / 当编码键吃掉，; 韵母不再看奇偶，规则见
-// engine/contracts/direct_helpcode.h。
-// 直接辅助码开着时 / 是不是四码的终止键（设置里可以只留「第二位辅码大写」）。没勾时 / 仍按标点处理。
-// 直接辅助码下进入末尾辅助码的引导键（Server 发 DirectHelpcodeEndTriggerChanged），FanyImeEndHelpcode::kBacktick /
-// kSemicolon 的组合。输入末尾形状合适的引导键、以及删掉它留下的末尾段开头的退格都交给 Server 改写输入串，TSF 照
-// 它的 CompositionRestored 重建缓冲，规则见 engine/contracts/direct_helpcode.h。
-// 翻页键触发辅助码此刻生效的翻页键分组（Server 发 PagingHelpcodeKeysChanged），FanyImePagingHelpcode::kMinusEqual 等的
-// 组合。上一颗交给 Server 的键是这些组里的翻页键时，紧跟的字母交给 Server 决定进不进辅助码；缓冲末尾是一段短末尾段时的
-// 退格也交给 Server。两者都照 Server 的 CompositionRestored 重建缓冲，规则见 engine/contracts/paging_helpcode.h。
-// V 模式（数字转中文、算式计算）由哪个前缀开启：双拼只认大写 V，全拼 V、v 都认，关着或不是全拼/双拼时
-// 不开。V 后面的数字和 . + - * / ( ) 按 engine/contracts/v_mode_input.h 的规则当编码键吃掉。
-inline std::atomic_bool JapaneseInputModeEnabled{false};
-// Enabled only after a supporting Server sends the persisted setting.
+// 组合中的反引号按
 inline std::atomic_bool CapsLockEnabled{false};
 
 // The punctuation the mode-following paths select; a configured lock still wins.

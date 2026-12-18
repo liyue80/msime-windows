@@ -77,7 +77,7 @@ inline std::wstring NormalizeWord(const std::wstring &word)
     return result;
 }
 
-// 预编辑查询用的文字：造词时已选的前缀 + 剩余的原始按键。R 模式（临时日语）的原始串开头有一个
+// 预编辑查询用的文字：造词时已选的前缀 + 剩余的原始按键。
 // 只用于显示的 'R'，查询时去掉。
 inline std::wstring PreeditLookupText(const std::wstring &prefix_text, const std::wstring &raw, bool r_mode_prefix)
 {

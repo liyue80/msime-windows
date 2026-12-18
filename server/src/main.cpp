@@ -128,12 +128,8 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     ::InitIpc();
     ::InitNamedPipe();
     g_inputSession = CreateInputSessionFromConfig();
-    const std::string configured_backend = DescribeConfiguredInputSessionBackendFromConfig();
-    const std::string effective_backend = DescribeEffectiveInputSessionBackendFromConfig();
-    const std::string session_summary =
-        fmt::format("Input session backend configured={}, effective={}, scheme={}",
-                    configured_backend.empty() ? "legacy" : configured_backend, effective_backend,
-                    SchemeTypeToString(g_inputSession->current_scheme_type()));
+    const std::string session_summary = fmt::format("Input session backend=engine-quanpin, scheme={}",
+                                                    SchemeTypeToString(g_inputSession->current_scheme_type()));
     (void)0;
 #ifdef FANY_DEBUG
     (void)0;
@@ -185,7 +181,7 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     // 神经整句重排：打分在引擎自己的后台线程上跑，算完通过这个回调回到任务队列，由队列去重查候选。
     // 不 Start 什么线程——没开这个开关的用户不会平白多一条。
     neural::RescoreWorker::instance().set_ready_callback([] { FanyNamedPipe::EnqueueRescoredCandidates(); });
-    // 英文候选模式里停靠在候选窗旁的 DR Dict 弹窗（词典里的音标与释义）。
+    // 高亮候选为纯 ASCII 英文词时，停靠在候选窗旁的 DR Dict 弹窗（词典里的音标与释义）。
     DrDictDock::Start();
     // 繁体模式的候选要按 s2t、t2tw、t2hk 与单字字表展开写法，几份字典第一次载入同样不该落在按键上。
     // 运行中切到繁体时也走同一条后台线程，进程内只起一次。

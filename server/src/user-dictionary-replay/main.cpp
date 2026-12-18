@@ -31,8 +31,7 @@ int run(int argc, wchar_t **argv)
     }
 
     const auto result = user_dictionary::replay(metasequoia::path_to_utf8(data_dir / L"msime_user.db"),
-                                                metasequoia::path_to_utf8(data_dir / L"msime.db"),
-                                                metasequoia::path_to_utf8(data_dir / L"english.db"));
+                                                metasequoia::path_to_utf8(data_dir / L"msime.db"));
     if (!result.error.empty())
     {
         std::cerr << result.error << '\n';

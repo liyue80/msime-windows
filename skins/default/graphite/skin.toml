@@ -47,9 +47,6 @@ show_selected_bar = false
 selected_text = "#F1F3F5"
 selected_number = "#F1F3F5"
 # 单词 Notion Brown，石墨铅笔的木杆色，压在冷灰底上不抢候选；词性 Notion Orange。
-translation = "#937264"
-translation_pos = "#FFA34480"
-translation_separator = "#93726473"
 
 [candidate.dark.menu]
 background = "#23272C"
@@ -68,9 +65,6 @@ hover = "rgba(31, 41, 55, 0.055)"
 show_selected_bar = false
 selected_text = "#111827"
 selected_number = "#111827"
-translation = "#64473A"
-translation_pos = "#D9730D80"
-translation_separator = "#64473A73"
 
 [candidate.light.menu]
 background = "#FFFFFF"

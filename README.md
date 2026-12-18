@@ -65,10 +65,6 @@ GPL-3.0。
 - [PIME](https://github.com/EasyIME/PIME)
 - [WindInput](https://github.com/huanfeng/WindInput)
 
-### 一些其他输入法相关的资源
-
-- 微软双拼方案来源：<https://www.bilibili.com/opus/550351671882601523>
-
 <!-- star-history:start -->
 ## Star History
 

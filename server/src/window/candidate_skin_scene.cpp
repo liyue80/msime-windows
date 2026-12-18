@@ -643,7 +643,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
     appearance.annotationFontSize = fontSize;
     appearance.contentPadLeft = tokens.itemPadLeft;
     appearance.contentPadRight = tokens.itemPadRight;
-    // itemExtraHeight 上下各半：横排翻译换到第二行时从下半段内边距上方开始，内边距留在翻译下面。
+    // itemExtraHeight 上下各半：横排说明文字换到第二行时从下半段内边距上方开始，内边距留在说明下面。
     appearance.contentPadBottom = tokens.itemExtraHeight * 0.5f;
     appearance.textPadLeft = kCandidateNumberTextPad;
     appearance.labelGap = tokens.labelGap;
@@ -688,12 +688,6 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
     appearance.textColor = palette.candidateText;
     appearance.labelColor = tokens.number;
     appearance.annotationColor = palette.candidateText;
-    appearance.translationColor = tokens.translation;
-    appearance.rowTranslationSelected = tokens.rowTranslationSelected;
-    appearance.translationSecondaryColor = tokens.translationPos;
-    appearance.translationDelimiterColor = tokens.translationSeparator;
-    appearance.rowTranslationSecondarySelected = tokens.rowTranslationPosSelected;
-    appearance.rowTranslationDelimiterSelected = tokens.rowTranslationSeparatorSelected;
     appearance.rowFillSelected = tokens.selected;
     appearance.rowFillHover = tokens.hover;
     appearance.rowFillPressed = tokens.selected;

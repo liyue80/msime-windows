@@ -26,7 +26,7 @@
 | 皮肤 | `skins/` | 随快照整包传输 |
 | 模型 | `models/` | 默认不带，勾选后才进归档 |
 
-调频状态表（`fixed_candidate_positions`、`quick_phrase_slots`、`english_slots`、`date_time_format_order`）是每台设备自己的使用习惯，跨机合并没有确定语义，这一版不动它们。
+调频状态表（`fixed_candidate_positions`）是每台设备自己的使用习惯，跨机合并没有确定语义，这一版不动它。
 
 ## 远端布局
 
@@ -83,7 +83,7 @@ Nextcloud 是 `https://你的域名/remote.php/dav/files/用户名`），不用�
 
 本机那一行也可以恢复：设备标识跨重装保留，本机数据坏了时云端最近的就是它。恢复是合并而不是覆盖，从本机的旧快照恢复只会把丢掉的东西补回来。
 
-恢复会先停 Server 和 Watchdog，把将被覆盖的文件与会被 replay 改动的 `msime.db`、`english.db` 一起备份到 `.backup-before-import`，落位后再把 Watchdog 拉起来。词库按日志合并并回放，不会整份替换现有数据库。
+恢复会先停 Server 和 Watchdog，把将被覆盖的文件与会被 replay 改动的 `msime.db` 一起备份到 `.backup-before-import`，落位后再把 Watchdog 拉起来。词库按日志合并并回放，不会整份替换现有数据库。
 
 ## 这一版没做的
 

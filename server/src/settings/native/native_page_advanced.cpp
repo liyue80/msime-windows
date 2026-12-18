@@ -558,7 +558,7 @@ VisualPtr BuildAdvancedPage(PageContext &context)
     {
         auto column = std::make_shared<Column>(0.0f);
         column->Add(MakeTitle(L"网络代理"));
-        column->Add(Description(L"云输入、语法模型下载、AI 联想、翻译和语音识别等联网功能共用"));
+        column->Add(Description(L"云输入、语法模型下载、AI 联想和语音识别等联网功能共用"));
         auto options = std::make_shared<Column>(0.0f);
         options->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         const std::pair<const char *, const wchar_t *> modes[] = {
@@ -637,7 +637,7 @@ VisualPtr BuildAdvancedPage(PageContext &context)
     {
         auto candidateHotkey = BindToggle(context, "dr_dict.lookup_candidate_ctrl_shift_enter");
         auto preeditHotkey = BindToggle(context, "dr_dict.lookup_preedit_ctrl_alt_enter");
-        auto englishBrief = BindToggle(context, "dr_dict.english_popup");
+        auto englishPopup = BindToggle(context, "dr_dict.english_popup");
         page.AddSection(MakeRows({
             MakeRow(L"DR Dict 词典联动",
                     L"在候选的右键菜单中增加「查词典」，在 DR Dict 的弹窗中查询该候选。需要安装 DR Dict "
@@ -652,16 +652,16 @@ VisualPtr BuildAdvancedPage(PageContext &context)
                     L"一样清掉当前输入，不上屏。由输入法的全局键盘钩子识别，Edge、Chrome 里也能用；"
                     L"候选窗不显示时不拦截。开启上面的词典联动后生效。",
                     preeditHotkey),
-            MakeRow(L"英文候选旁显示 DR Dict 释义",
-                    L"英文候选模式下，把 DR Dict 的查词弹窗贴在候选窗右边（右边放不下时贴左边），随高亮的候选"
-                    L"显示它在词典里的音标与释义；弹窗不抢输入焦点，候选窗关闭时一起收起。只在 DR Dict 运行时"
+            MakeRow(L"英文词旁显示 DR Dict 释义",
+                    L"高亮的候选是英文词时，把 DR Dict 的查词弹窗贴在候选窗右边（右边放不下时贴左边），随高亮"
+                    L"的候选显示它的音标与释义；弹窗不抢输入焦点，候选窗关闭时一起收起。只在 DR Dict 运行时"
                     L"显示，不会启动它。开启上面的词典联动后生效。",
-                    englishBrief),
+                    englishPopup),
         }));
         SettingsModel *dictModel = &context.model;
         std::weak_ptr<ToggleSwitch> weakCandidate = candidateHotkey;
         std::weak_ptr<ToggleSwitch> weakPreedit = preeditHotkey;
-        std::weak_ptr<ToggleSwitch> weakBrief = englishBrief;
+        std::weak_ptr<ToggleSwitch> weakBrief = englishPopup;
         context.OnConfig([dictModel, weakCandidate, weakPreedit, weakBrief]() {
             const bool disabled = !dictModel->GetBool("dr_dict.enabled");
             if (auto toggle = weakCandidate.lock())

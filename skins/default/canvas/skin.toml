@@ -39,9 +39,6 @@ accent = "#6B69D6"
 selected = "rgba(255, 255, 255, 0.16)"
 hover = "rgba(255, 255, 255, 0.09)"
 show_selected_bar = true
-translation = "#9A6DD7"
-translation_pos = "#E255A180"
-translation_separator = "#9A6DD773"
 
 [candidate.dark.menu]
 background = "#2D2D2D"
@@ -58,9 +55,6 @@ accent = "#6B69D6"
 selected = "rgba(0, 0, 0, 0.10)"
 hover = "rgba(0, 0, 0, 0.06)"
 show_selected_bar = true
-translation = "#6940A5"
-translation_pos = "#AD1A7280"
-translation_separator = "#6940A573"
 
 [candidate.light.menu]
 background = "#FFFFFF"

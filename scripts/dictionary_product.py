@@ -11,7 +11,7 @@ import re
 
 MANIFEST_NAME = 'dictionary-manifest.json'
 SUPPORTED_FORMATS = (1,)
-DESKTOP_FILES = frozenset({'msime.db', 'english.db', 'others.db', 'dict_japanese.dat', 'mozc_dictionary_oss_README.txt'})
+DESKTOP_FILES = frozenset({'msime.db', 'others.db'})
 MOBILE_FILES = frozenset({'msime.db', 'msime.db.sha256'})
 
 
@@ -49,11 +49,4 @@ def verify_product(directory, profile='desktop', required_files=None):
             path = directory / name
             if not path.is_file() or path.stat().st_size != entry['size'] or sha256(path) != entry['sha256']:
                 raise ValueError(f'Dictionary artifact changed: {name}')
-    if profile == 'desktop':
-        if manifest.get('engine_compatibility', {}).get('japanese_model_magic') != 'MSJPDT1':
-            raise ValueError('Unsupported Japanese model format')
-        if 'dict_japanese.dat' in selected:
-            with (directory / 'dict_japanese.dat').open('rb') as model:
-                if model.read(8) != b'MSJPDT1\0':
-                    raise ValueError('Japanese model header does not match its declared format')
     return manifest

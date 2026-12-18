@@ -63,9 +63,7 @@ void EngineInputSession::ApplyConfiguration()
         GetConfiguredQuanpinAutocorrectTransposition(), GetConfiguredQuanpinAutocorrectNeighbor(),
         GetConfiguredQuanpinAutocorrectDeletion(), GetConfiguredQuanpinAutocorrectInsertion());
     session_.set_quanpin_autocorrect_types(autocorrect_types);
-    // Fuzzy pinyin applies to both quanpin and shuangpin; the engine fuzzes on the
-    // converted quanpin syllables for shuangpin. Re-read on every key so setting
-    // changes take effect immediately.
+    // Re-read fuzzy pinyin options on every key so setting changes take effect immediately.
     session_.set_fuzzy_pinyin_options(GetConfiguredFuzzyPinyinOptions());
     // 长词前缀补全（#1343），同样每次击键重读。打分优先用设置页激活的万象等语法模型：补全和整句加成是
     // 两件事，整句加成关着时补全照样用它（文件不在时解析为空，退到 sc.lm 与随包神经模型）。补全关着时

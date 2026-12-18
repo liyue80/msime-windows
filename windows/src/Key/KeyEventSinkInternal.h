@@ -15,10 +15,7 @@ namespace key_event_sink_detail
 {
 KEYSTROKE_FUNCTION SegmentEditFunction(UINT code, UINT modifiers);
 UINT CaptureIpcModifiers();
-bool IsEnglishInputModeToggle(UINT code, UINT modifiers);
 // Ctrl+Enter / Ctrl+1..9 on a candidate: the chords plus the gloss switch they hang off.
-bool IsTranslationCommitShortcut(UINT code, UINT modifiers);
-bool IsTranslationDigitShortcut(UINT code, UINT modifiers);
 bool IsPinyinCommitShortcut(UINT code, UINT modifiers);
 // DR Dict candidate lookup: Ctrl+Shift+Enter on a candidate, only when its [dr_dict] switch (and the
 // master switch) is on. Off, the chord stays the host's. The preedit lookup (Ctrl+Alt+Enter) is the

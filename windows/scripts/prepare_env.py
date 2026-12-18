@@ -67,20 +67,19 @@ lines[19] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Header",\n'
 lines[20] = f'      "-I{MetasequoiaImeTsf_root_path}/src/IME",\n'
 lines[21] = f'      "-I{MetasequoiaImeTsf_root_path}/src/IPC",\n'
 lines[22] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Key",\n'
-lines[23] = f'      "-I{MetasequoiaImeTsf_root_path}/src/LanguageBar",\n'
-lines[24] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Register",\n'
-lines[25] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Tf",\n'
-lines[26] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Thread",\n'
-lines[27] = f'      "-I{MetasequoiaImeTsf_root_path}/src/UI",\n'
-lines[28] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Utils",\n'
-lines[29] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Window",\n'
+lines[23] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Register",\n'
+lines[24] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Tf",\n'
+lines[25] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Thread",\n'
+lines[26] = f'      "-I{MetasequoiaImeTsf_root_path}/src/UI",\n'
+lines[27] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Utils",\n'
+lines[28] = f'      "-I{MetasequoiaImeTsf_root_path}/src/Window",\n'
 # utfcpp
-lines[31] = f'      "-I{utfcpp_path}",\n'
+lines[30] = f'      "-I{utfcpp_path}",\n'
 # vcpkg
-lines[33] = (
+lines[32] = (
     f'      "-I{MetasequoiaImeTsf_root_path}/build64/vcpkg_installed/x64-windows-static/include",\n'
 )
-lines[34] = (
+lines[33] = (
     f'      "-I{MetasequoiaImeTsf_root_path}/build32/vcpkg_installed/x86-windows-static/include",\n'
 )
 with open(dot_clangd_output_file, "w", encoding="utf-8") as f:

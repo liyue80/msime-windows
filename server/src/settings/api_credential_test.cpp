@@ -159,7 +159,7 @@ std::string ModelListEndpoint(const std::string &endpoint)
     return path + query;
 }
 
-// AI 联想与候选词翻译复用的接口探测。测试发什么，正式请求就发什么，失败原因也原样透出，
+// AI 联想使用的接口探测。测试发什么，正式请求就发什么，失败原因也原样透出，
 // 不再把网络错误、鉴权失败和回复格式问题折叠成一句「测试失败」。
 // 这里已经在外层匿名命名空间里，不能再套 namespace ApiCredentialTest，否则本地的
 // Result / Request 会被解析成那个内层命名空间里并不存在的类型。
@@ -371,7 +371,7 @@ ApiCredentialTest::Result TestBatchAsr(const ApiCredentialTest::Request &request
 
 Result Run(const Request &request)
 {
-    // 翻译和联想的探测体都只构建一个匿名命名空间里的函数，Run 只做分发。
+    // 探测体只构建一个匿名命名空间里的函数，Run 只做分发。
     if (request.service == "voice.polish")
         return TestPolish(request);
     if (request.service == "ai.assistant")

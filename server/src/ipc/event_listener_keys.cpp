@@ -1,4 +1,4 @@
-// 按键处理：按键分类、组合编辑（光标/退格/插入）、译文副候选页、五笔顶字，以及 HandleImeKey 主流程。
+// 按键处理：按键分类、组合编辑（光标、退格、插入）以及 HandleImeKey 主流程。
 #include "ipc/event_listener_internal.h"
 #include <Windows.h>
 #include <string>
@@ -14,7 +14,6 @@
 #include "ipc/original_input_candidate_policy.h"
 #include "engine/contracts/dictionary_lookup_keys.h"
 #include "engine/contracts/ipc_negotiation.h"
-#include "engine/contracts/trilingual_input.h"
 #include "defines/defines.h"
 #include "defines/globals.h"
 #include "utils/common_utils.h"
@@ -33,20 +32,13 @@ using namespace event_listener_detail;
 namespace
 {
 // 字母键写进 raw 的那个字母：键产生了字母就照收（保留大小写），否则取键位本身的小写字母。
-// 插入与顶字重建共用这一条，preedit 才与用户敲键一致。
+// 插入与组合重建共用这一条，preedit 才与用户敲键一致。
 char CompositionLetter(UINT keycode, WCHAR wch)
 {
     return (wch >= L'A' && wch <= L'Z') || (wch >= L'a' && wch <= L'z') ? static_cast<char>(wch)
                                                                         : static_cast<char>(keycode + ('a' - 'A'));
 }
 
-// Temporary R-mode policy of the client whose key is being handled. HandleImeKey
-// resolves it once per key; the predicates below run several times per key.
-
-// Match TSF classification, including the negotiated temporary R-mode policy.
-// 日语模式下 '-' 不翻页，而是长音符（ー）的输入键。空编码时也要起头组合，
-// 候选框第一项是长音符 ー、第二项是普通连字符 '-'（见日语候选提供者）。
-// 日语模式下 '-' '=' 一律不当翻页键用。
 bool IsCommitWithHighlightedCandidatePunctuationInCandidateMode(UINT keycode, WCHAR wch)
 {
     if (keycode == VK_TAB)
@@ -76,7 +68,7 @@ bool IsCommitWithHighlightedCandidatePunctuationInCandidateMode(UINT keycode, WC
         L'*',  //
         L'-',  // Numpad arithmetic keys are not candidate paging keys.
         L'+',  //
-        L'_',  // 日语模式禁用 -/= 翻页后，这两个字符退回标点上屏。
+        L'_',  //
         L'=',  //
         L'(',  //
         L')',  //
@@ -103,40 +95,6 @@ bool IsManualPinyinSeparatorKey(UINT keycode, WCHAR wch)
            !g_inputSession->get_pinyin_sequence().empty();
 }
 
-// 双拼直接辅助码四码后的 /：光标前是「两键音节 + 两位辅码」的形状时它是编码键而不是标点。TSF 按同一条
-// 形状规则（FanyImeDirectHelpcode::AcceptsSlashAt）预判吃键，光标按 IsMidSentenceHelpcodeMarkerKey 同样的
-// 方式算。
-// Shift+T 指定日期时间的数字、/ 和 :：插入后 T 后面那一串还能接成某种日期时间形状时它是编码键，否则数字
-// 仍是选词键、/ 和 : 仍是标点；Shift+数字的字符不是数字，始终选词。TSF 看不到配置，只按开头的 T 和同一条
-// 形状规则（FanyImeDateTimeInput::AcceptsAt）预判吃键，所以这里也不看 T 模式开没开，两边的输入串才不会
-// 分叉。小键盘数字到这里时已经归一成主键盘数字（NormalizeNumpadDigitKey），TSF 同样收它。光标按
-// IsDirectHelpcodeSlashKey 同样的方式算。
-// V 模式的数字和 . + - * / ( )：插入后仍是一段 V 模式输入时是编码键，不再选词、翻页或当标点。只看字符不看
-// 键位，主键盘和小键盘一样；出 ! 这类符号的 Shift+数字仍是普通标点，不再是选词键（选词改用字母）。TSF 按同一条规则
-// （FanyImeVModeInput::AcceptsAt）和同一个 Trigger（VModeChanged）预判吃键。光标按 IsDirectHelpcodeSlashKey
-// 同样的方式算。
-// 句中辅助码的触发键（反引号或分号，按设置里勾选的）：开关开着、双拼，且光标前这一节能接一段时，
-// 它是编码键而不是标点，输入串里一律记成反引号。光标可以在句中（用箭头移回去补辅助码）。TSF 端按
-// 同一条形状规则（FanyImeMidSentenceHelpcode::AcceptsMarkerAt）预判吃键，光标也按
-// ApplyCompositionEditKey 插字时的同一个位置算。分号先让给 ing 韵母（IsMicrosoftShuangpinIngKey），
-// 两侧判断顺序一致。
-// 双拼末尾辅助码（间接）的触发键（反引号或分号，按设置里勾选的、且没被句中辅助码占着的）：开关开着、
-// 关着直接触发、双拼，且光标在输入串末尾、前面是一个个完整音节时，它是编码键而不是标点，输入串里一律
-// 记成 FanyImeMidSentenceHelpcode::kEndMarker。TSF 按同一条形状规则（AcceptsEndMarkerAt）预判吃键；
-// 分号同样先让给 ing 韵母。
-// 直接辅助码下用引导键（末尾辅助码设置里勾了的反引号、分号）进入末尾辅助码：TSF 把输入末尾形状合适的引导键、
-// 以及删掉它留下的末尾段开头的退格打上
-// FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite 交过来，并且一定会读这次的回复。是否这样处理以标记为准，
-// 不再按配置和形状重算：配置刚改、TSF 还没收到新状态时，两边仍按同一个约定走。HandleImeKey 每键解析一次。
-
-// 这颗引导键真的要改写输入串：TSF 打了标记，且直接辅助码的切分里每个音节都是「完整双拼 + 0~2 个辅码」，返回
-// 去掉辅码后的纯双拼。改写不了时引导键照旧当标点（上屏高亮候选 + 标点），TSF 等的回帧就是那一帧。
-// 翻页键触发辅助码（engine/contracts/paging_helpcode.h）：TSF 给翻页后紧跟的字母、以及删一段短末尾段的退格打上
-// FanyImePipeFlags::PagingHelpcodeRewrite 交过来，并且一定会读这次的回复（CompositionRestored）。HandleImeKey
-// 每键解析一次。
-
-// 这颗字母要不要进辅助码：TSF 打了标记；按下开着的翻页键之后输入串没再变过（没再敲、没选词、没撤回）；当前不在
-// 第一页；光标在末尾；会话认为前面的输入合适（见 engine paging_helpcode_prefix）。返回接上这个辅码之后的整串。
 bool IsSelectionKey(UINT keycode)
 {
     if (keycode == VK_SPACE)
@@ -169,10 +127,10 @@ bool ApplyCompositionEditKey(UINT keycode, WCHAR wch, UINT modifiers_down, bool 
     auto &composition = GlobalIme::composition;
     composition.caret_position = (std::min)(composition.caret_position, raw.size());
 
-    // R2/R10：光标前缀重算总门控（与 Ctrl+Backspace / Ctrl+方向同一谓词族）。未协商、
-    // UILess、专用英文、特殊模式组合一律维持整串转换，光标只是显示层插入点。
+    // 光标前缀重算总门控（与 Ctrl+Backspace / Ctrl+方向同一谓词族）。未协商或
+    // UILess 组合维持整串转换，光标只是显示层插入点。
     const bool caret_resegmentation =
-        FanyImeIpc::ShouldResegmentCompositionByCaret(client_supports_restore, IsUiLessMode(), false, false);
+        FanyImeIpc::ShouldResegmentCompositionByCaret(client_supports_restore, IsUiLessMode());
     // 箭头与 Ctrl+方向路径不改 raw、没有 pending 序列，喂完光标重解一次即可。串尾
     // 也必须显式喂：引擎 caret_ 只在 set_pinyin_sequence 触发的 apply_pending_sequence
     // 里复位，箭头路径绕过它——串尾不喂 nullopt（与 set_caret(size) 在量化边界上等
@@ -352,7 +310,7 @@ bool ApplyCompositionEditKey(UINT keycode, WCHAR wch, UINT modifiers_down, bool 
         {
             return true;
         }
-        // 0：上面已经整串改写过（直接辅助码下的 ;），没有要插入的字符。
+        // 0：上面已经整串改写过，没有要插入的字符。
         if (input != 0)
         {
             raw.insert(raw.begin() + static_cast<std::ptrdiff_t>(composition.caret_position), input);
@@ -380,8 +338,6 @@ bool ApplyCompositionEditKey(UINT keycode, WCHAR wch, UINT modifiers_down, bool 
 
     g_inputSession->set_pinyin_sequence(raw);
     g_inputSession->set_pinyin_sequence_with_cases(raw);
-    // 五笔会把普通码的原样串裁成四码；T/V 模式的串得原样留着，形状判定才读得到，
-    // 其中的字母也不能被当成码去查表、自动上屏或顶字（Tdate 归一出 tdat）。
     if (caret_resegmentation && composition.caret_position < raw.size())
     {
         // apply_pending_sequence() 会复位引擎光标：先让新 raw 生效，再喂光标做前缀
@@ -417,7 +373,7 @@ bool AppendLiteralToComposition(WCHAR literal, uint64_t client_id, uint64_t acti
     }
 
     // Reuse the ordinary edit-key path so the engine sequence, the literal-input
-    // flag, wubi truncation and the caret rule all match a normal typed letter.
+    // flag and the caret rule all match a normal typed letter.
     const UINT keycode = literal == L'+' ? VK_OEM_PLUS : VK_OEM_MINUS;
     bool composition_restored = false;
     if (!ApplyCompositionEditKey(keycode, literal, Global::ModifiersDown, true, composition_restored))
@@ -514,15 +470,6 @@ struct ScopedServerKeyLatency
     }
 };
 
-// 把候选框换回 Ctrl+Enter 或选中「📅日期」之前的那一屏。子页期间输入串一个字都没动，session
-// 里的候选还是原来那批，所以这里直接把存下来的 items / 页码 / 高亮位放回去。子页期间切过字形时，
-// 放回的列表还是按旧字形展开的写法，要按当前字形换写法，显示与上屏才跟得上切换。随后这颗按键
-// 继续走它本来的流程，就像子页从来没出现过一样。
-// 混输里的「📅日期」入口：把候选框换成这组的全部格式（顺序与 Shift+T 模式同一份），空格/数字键
-// 照常选一条上屏，其它键先换回原来那一屏（见 HandleImeKey）。
-// Ctrl+Enter：上屏高亮候选右边的那条译文（副候选）。Ctrl+数字：上屏指定序号候选的那条译文
-// （forced_index_in_page，0 起）。只有一条译义就直接上屏；有多条时把候选框整个换成这几条
-// 译义，空格/数字键照常选一条上屏（见 ProcessSelectionKey 的译文分支）。
 namespace
 {
 // 把查词交给候选窗的界面线程（WM_DR_DICT_LOOKUP）：隐藏候选窗和定位弹窗都在那里做。弹窗要开在候选窗本该在的
@@ -558,7 +505,7 @@ void HandleDictionaryLookupKey(uint64_t client_id, uint64_t activation_epoch, ui
     std::wstring word;
     if (GetConfiguredDrDictLookupCandidateHotkey() && !Global::candidate_ui.items.empty())
     {
-        // 和译文上屏一样，先等画面追上已发布的那一页，查的才是用户看见的那个高亮候选。
+        // 先等画面追上已发布的那一页，查的才是用户看见的那个高亮候选。
         WaitForCandidateRenderSync(Global::Keycode);
         EnsureCandidatePageReady();
         const auto &ui = Global::candidate_ui;
@@ -605,10 +552,6 @@ void HandleDictionaryPreeditLookupFromHook(uint64_t client_id, uint64_t activati
     }
 }
 
-// 真顶字与自动上屏的推送负载："<消费字符数>\t<上屏文本>"。TSF 拿这个数字裁自己的
-// 组合缓冲，所以服务端看到的是四码、用户已抢敲第五个字母时，第五个字母不会被旧快照覆盖。
-// 消费数就是五笔完整码的字母数（engine/schemes/wubi_scheme.h 的 kMaxCodeLength）。
-constexpr std::size_t kWubiCompleteCodeLength = 4;
 // Bring the candidate page in step with the CompositionRestored frame just sent.
 // TSF applies that payload without touching its candidate presenter, so the page
 // on screen has to follow here -- and that covers every frame the reply branch
@@ -681,8 +624,7 @@ void PublishRestoredCompositionCandidates(uint64_t client_id, uint64_t activatio
 void HandleCreatingWordEscape(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id,
                               const std::string &input_before_key)
 {
-    if (FanyImeIpc::ShouldEscapeKeepSelectedWord(GetConfiguredEscapeKeepsSelectedWord(), input_before_key.size(),
-                                                 false))
+    if (FanyImeIpc::ShouldEscapeKeepSelectedWord(GetConfiguredEscapeKeepsSelectedWord(), input_before_key.size()))
     {
         ResetRescoreRequeryBudget();
         BlockAsyncCandidatePageUpdates();
@@ -721,13 +663,6 @@ void HandleCreatingWordEscape(uint64_t client_id, uint64_t activation_epoch, uin
     SendCurrentDataToClient(client_id, activation_epoch, request_id);
 }
 
-// Switches g_inputSession to the active language's scheme. The outgoing session
-// is parked rather than dropped, so cycling back reuses it instead of building
-// a new engine (and reopening msime.db) while the client waits for the reply.
-// The toolbar has no requester state bits, so the clicked icon says whether the
-// IME was open and the native language is the Server's active one, which is what
-// that icon showed. TSF still owns OPENCLOSE: English and back go through the
-// ordinary worker switches, Chinese <-> Japanese is a Server-side change only.
 /**
  * @brief
  *
@@ -756,8 +691,6 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     // 是否生效以标记为准而不是再查配置：配置刚改、TSF 还没收到新状态时，两边仍按同一个约定走。
     const bool horizontal_arrow_request = (Global::ModifiersDown & FanyImePipeFlags::HorizontalArrowSelection) != 0;
     Global::ModifiersDown &= ~FanyImePipeFlags::HorizontalArrowSelection;
-    // 同理：直接辅助码下进入末尾辅助码的引导键和删掉它的退格，见 g_key_direct_end_trigger_request。
-    // 同理：翻页键触发辅助码，见 g_key_paging_helpcode_request。
 
     // MainPipeClientThread only enqueues this from a negotiated client with a known action.
     if (namedpipeData.event_type == FanyImePipeEventType::InputStateAction)
@@ -797,8 +730,8 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
         HandleDictionaryLookupKey(client_id, activation_epoch, request_id);
         return;
     }
-    // 横排候选的左右键在这里决定是移高亮还是移光标（规则见 ShouldArrowMoveCandidateSelection）。要在下面 R 模式
-    // 把光标换回引擎坐标之前判断：此刻光标和 raw_input_with_cases 都还是含 R 前缀的显示坐标，串尾的含义一致。
+    // 横排候选的左右键在这里决定是移高亮还是移光标（规则见 ShouldArrowMoveCandidateSelection）。
+    // 要在把光标换回引擎坐标之前判断：此刻光标和 raw_input_with_cases 都还在显示坐标上。
     const bool horizontal_arrow_key =
         horizontal_arrow_request && (Global::Keycode == VK_LEFT || Global::Keycode == VK_RIGHT) &&
         (Global::ModifiersDown & 0b00000111u) == 0 && !IsUiLessMode() && ClientNegotiatedCompositionRestore(client_id);
@@ -814,17 +747,11 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
 
     const std::string input_before_key =
         g_inputSession ? g_inputSession->get_pinyin_sequence_with_cases() : std::string{};
-    // 顶字要的是「插入之前」的原始串长度与光标位置：ApplyCompositionEditKey 会把第五个字母插进
-    // 本地 raw 并把光标推到 5，之后再问就分不清「用户又敲了一个字母」和「本来就停在别处」。引擎
-    // 随后会把 raw 裁回四码，这个快照是唯一能区分两者的地方（raw_length_before_key == 4 且光标
-    // 在末尾 = 用户正在往后打，不是回来改码）。
-    const std::size_t raw_length_before_key = input_before_key.size();
-    const std::size_t caret_before_key = GlobalIme::composition.caret_position;
     const bool pinyin_commit =
         FanyImeIpc::IsPinyinCommitKey(Global::Keycode, Global::ModifiersDown) && !input_before_key.empty();
     if (pinyin_commit)
     {
-        const std::string text = FanyImeIpc::EnteredPinyinText(input_before_key, std::string{}, false);
+        const std::string text = input_before_key;
         Global::candidate_ui.selected_text = string_to_wstring(GlobalIme::composition.creating_word.prefix_text + text);
         Global::MsgTypeToTsf = Global::DataFromServerMsgType::CommitExactText;
         SendCurrentDataToClient(client_id, activation_epoch, request_id);
@@ -851,7 +778,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     const bool is_manual_pinyin_separator = IsManualPinyinSeparatorKey(Global::Keycode, Global::Wch);
     const int word_character_direction = FanyImeIpc::WordToCharacterDirection(
         Global::Keycode, Global::Wch, Global::ModifiersDown, GetConfiguredWordToCharacterEnabled(),
-        GetConfiguredWordToCharacterKeys() == "minus_equal", false);
+        GetConfiguredWordToCharacterKeys() == "minus_equal");
     const bool is_commit_with_highlighted_candidate_punctuation =
         word_character_direction != 0 ||
         (!is_manual_pinyin_separator &&
@@ -907,13 +834,9 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
 
             WordItem highlighted_item;
             const bool highlighted_resolved = ResolveCandidateItem(ui.selected_index_in_page + 1, highlighted_item);
-            // 首词命中率：标点收尾带上屏候选时也是一次中文候选提交（用户决策 1：只有
-            // 「纯标点收尾不带候选」才排除）。真正上屏的那条候选要么是高亮项，要么（高亮
-            // 停在「📅日期」入口上时）是本页第一条；is_first 按实际提交的那条算。
-            // 日语候选与 ProcessSelectionKey 的 japanese_candidate 门同款排除：日语 UI
-            // 模式与 R 模式临时日语解析出的 WordItem scheme 都是 JapaneseRomaji，
-            // 标点收尾把它们带出来的路径不经过 ProcessSelectionKey，必须在这里单独
-            // 挡住（用户决策 3）。
+            // 首词命中率：标点收尾带上屏候选时也是一次中文候选提交（只有纯标点收尾不带候选
+            // 才排除）。真正上屏的那条候选要么是高亮项，要么是本页第一条；is_first 按实际
+            // 提交的那条算。
             int committed_index_in_page = -2;
             WordItem committed_item;
             if (highlighted_resolved)
@@ -1003,12 +926,6 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     GlobalIme::composition.segmented_pinyin = g_inputSession->get_pinyin_segmentation_with_cases();
     GlobalIme::composition.raw_input_with_cases = g_inputSession->get_pinyin_sequence_with_cases();
 
-    // 五笔四码唯一自动上屏：敲满四码且码表只给一个候选时，直接走与空格完全相同的提交路径，
-    // 用户不必再按一次空格。判定只发生在字母键插入之后（上面的 ApplyCompositionEditKey）：
-    // 退格、方向键、composition_restored 等路径都不会到这里，所以「打满第四键就上屏」只有
-    // 这一个入口。开关默认开；关掉后组合停在四码上等用户选。两个开关作用在不同的按键上：
-    // 本分支只看第四键（落键前 raw 是 3 码），下面的顶字分支只看第五键，第四键上不会互相影响。
-    //
     // 先判断要不要触发云联想
     // 判断依据：
     //  - 拼音序列长度是偶数
@@ -1045,8 +962,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     //
     // 普通的拼音字符，发送 preedit 到 TSF 端
     //
-    if (FanyImeIpc::ShouldSendCompositionReply(
-                 Global::Keycode >= 'A' && Global::Keycode <= 'Z', is_manual_pinyin_separator, false, false, false))
+    if (FanyImeIpc::ShouldSendCompositionReply(Global::Keycode >= 'A' && Global::Keycode <= 'Z', is_manual_pinyin_separator))
     {
         if (IsUiLessMode())
         {
@@ -1172,7 +1088,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             const std::string caret_raw = g_inputSession->get_pinyin_sequence_with_cases();
             const std::size_t prefix_end = g_inputSession->prefix_end();
             const bool caret_resegmentation =
-                FanyImeIpc::ShouldResegmentCompositionByCaret(client_supports_restore, IsUiLessMode(), false, false);
+                FanyImeIpc::ShouldResegmentCompositionByCaret(client_supports_restore, IsUiLessMode());
             switch (FanyImeIpc::ResolveCaretArrowCandidatePublish(caret_resegmentation, prefix_end, caret_raw.size()))
             {
             case FanyImeIpc::CaretArrowCandidatePublish::Hide:
@@ -1297,14 +1213,6 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             {
                 move_selection(1, Global::DataFromServerMsgType::MoveSelectionNext);
             }
-        }
-
-        // 翻页键触发辅助码：开着的翻页键记下此刻的输入串，之后的字母进不进辅助码看输入串还是不是这一串、当前在不在
-        // 第一页（见 PagingHelpcodeRewrite）。翻回第一页不用清：那时页码就把它挡住了，再往后翻又能接着用。
-        if ((result == Global::DataFromServerMsgType::MovePageNext ||
-             result == Global::DataFromServerMsgType::MovePagePrevious) &&
-            false)
-        {
         }
 
         if (IsUiLessMode())

@@ -49,7 +49,7 @@ extern int g_authoritative_cn_mode;
 // 把界面线程记下的鼠标操作落到 candidate_ui.selection_started。工作线程每取一个任务先调一次，
 // 这样排在鼠标操作之前入队的异步结果也看得到它。
 void LatchCandidateUiInteraction();
-// 异步候选（云、AI、英文、混输、重排）能否改动当前列表：子页占着或用户已开始选词时都不行。
+// 异步候选（云、AI、重排）能否改动当前列表：造词中或用户已开始选词时都不行。
 bool CanMergeAsyncCandidates();
 bool IsUiLessMode();
 void ApplyUiLessFromPacket(const FanyImeNamedpipeData &pipe_data);
@@ -69,18 +69,18 @@ void UpdateCloudInput(const std::string &input, uint64_t client_id = 0, uint64_t
 void UpdateAiInput(const std::string &identity, uint64_t client_id = 0, uint64_t activation_epoch = 0);
 AsyncRequestOrigin FindCloudRequestOrigin(const std::string &input, uint64_t generation);
 AsyncRequestOrigin FindAiRequestOrigin(const std::string &input, uint64_t generation);
-// 不属于当前候选列表的文字的输出形式：繁体字符集下做简转繁，日语方案原样输出。这类文字有只有一条译义时
-// 直接上屏的那条译义、AI 上下文、按键原串。当前候选列表里的某条候选（含译文页上列出的译义）不要用它，
-// 用 CandidateOutputText；造词前缀用 creating_word.prefix_text。
+// 不属于当前候选列表的文字的输出形式：繁体字符集下做简转繁，简体下原样输出。这类文字包括
+// AI 上下文和按键原串。当前候选列表里的某条候选不要用它，用 CandidateOutputText；
+// 造词前缀用 creating_word.prefix_text。
 std::string CandidateTextForOutput(const std::string &text);
-// 当前显示的候选用的字形（"traditional" 或 "simplified"）：主列表是组页时记下的（CandidateListCharacterSet），
-// 译文页、日期页是当前配置。显示、上屏以及与显示文字比较的第一写法都按它取。只在任务线程上调用。
+// 当前显示的候选用的字形（"traditional" 或 "simplified"）：主列表是组页时记下的
+// （CandidateListCharacterSet），显示和上屏文字都按它取。只在任务线程上调用。
 // 选词时要在推进组合、为下一段重新组页之前取，之后读到的是下一张列表的字形。
 const std::string &ShownCandidateCharacterSet();
 // 当前候选列表里一条候选的显示与上屏文字，字形取 ShownCandidateCharacterSet。
-// 不做简转繁时（简体、日语方案、U 模式拆字结果）是 word；繁体时是展开填的写法，没展开的候选转成繁体。
-// 同一条候选的显示文字与上屏文字都要取自这里，两者才一致。要在 reset_state 之前取，理由同
-// IsRadicalCandidateListActive。只在任务线程上调用。
+// 不做简转繁时是 word；繁体时是展开填的写法，没展开的候选转成繁体。
+// 同一条候选的显示文字与上屏文字都要取自这里，两者才一致。要在 reset_state 之前取。
+// 只在任务线程上调用。
 std::string CandidateOutputText(const WordItem &item);
 // 按当前候选列表组页时的字形把候选展开成每种写法一项（规则见 FanyImeIpc::ExpandTraditionalVariants）；
 // 不做简转繁时原样返回。
@@ -104,7 +104,7 @@ std::wstring BuildCreateWordPipePayload(const std::string &remaining_raw_input_w
 void EnsureCandidatePageReady();
 std::wstring BuildUiLessCandidatePageW();
 void RefreshCandidatePageUi(bool show_window);
-// 异步来源（混输、重排、云/AI、专用英文、译文）的结果：重新组页并立即请求显示。不设合并窗口、不限帧数，
+// 异步来源（重排、云/AI）的结果：重新组页并立即请求显示。不设合并窗口、不限帧数，
 // 调用方只在可见内容真的变了时才来，内容没变的回包在调用方就返回了。
 void RefreshCandidatePageUiAsync();
 // 已经静默发布过重建页（PrepareCandidateList）时，异步来源用它请求把那一页画出来。
@@ -161,10 +161,8 @@ int MoveToExpandedCandidate(int absolute_index, const std::wstring &expected_tex
 std::pair<std::string, std::string> RankingKeysForCandidate(const WordItem &item);
 
 // event_listener_worker.cpp
-void NoteTopCommitPushed(uint64_t client_id, uint64_t activation_epoch);
 void EnqueueTask(TaskType type, const FanyImeNamedpipeData &pipeData, uint64_t activation_epoch);
-// wubi 指明目标候选来自五笔码表；混输组合里拼音候选写拼音词典、五笔候选写码表，不能按会话方案判断。
-// ranking_candidates 为空时按当前候选页排位；句中辅助码组合传去掉约束后的候选。
+// ranking_candidates 为空时按当前候选页排位。
 void EnqueueAdjustCandidateRankingTask(const std::string &context_key, const std::string &entry_key,
                                        const std::string &word, uint64_t client_id, uint64_t activation_epoch,
                                        const std::string &canonical_pinyin, bool confirm_temporary_pinyin,
@@ -211,16 +209,16 @@ bool EnsureCandidatePageForComposition(uint64_t client_id, uint64_t activation_e
 // 当前候选列表记下的字形与配置不同（组字途中切换了简繁）时，记下当前字形。这张列表组页时按字形展开过写法的，
 // 在它上面按当前字形换写法：候选的先后顺序不变；写法全归列表里别的底词的候选（「余」「馀」同在列表时的「馀」）
 // 切到繁体时不出现，切回简体也找不回来，要到下一次组页；高亮移到原来那个底词的写法组组首，新列表里没有它时
-// 移到第一页第一项。没展开过写法的列表（V 模式、日期时间等）连同页码与高亮原样不动。然后刷新本页、
-// 显示并推给 UI-less 宿主，返回 true；列表为空、在译文页或日期页上、列表不随字形变（见
-// FanyImeIpc::CandidateListFollowsCharacterSet）、属主已失效时什么都不做，返回 false。
+// 移到第一页第一项。没展开过写法的列表连同页码与高亮原样不动。然后刷新本页、显示并推给 UI-less
+// 宿主，返回 true；列表为空、列表不随字形变（见 FanyImeIpc::CandidateListFollowsCharacterSet）、
+// 属主已失效时什么都不做，返回 false。
 // 只在任务线程上调用。
 bool RespellCandidatesForCharacterSetChange();
 void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id);
 // DR Dict 查预编辑（Ctrl+Alt+Enter），由键盘钩子经 EnqueueDictionaryPreeditLookup 投递，在工作线程上执行。
 void HandleDictionaryPreeditLookupFromHook(uint64_t client_id, uint64_t activation_epoch);
 void ClearState();
-// count_first_word = false 时这次上屏不进首词命中率（五笔四码唯一自动上屏：用户没有做选择）。
+// count_first_word = false 时这次上屏不进首词命中率。
 // resolve_live_page: 展开面板点选的候选不在当前页上，MoveToExpandedCandidate 已把工作线程的页
 // 和高亮移到它那一项，这里只能按工作线程的列表结算，不能拿屏幕上那一页的页内下标去套。
 void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_epoch, int forced_index_in_page = -1,
@@ -237,7 +235,7 @@ bool RequeryCandidatesPreservingOnline(const FanyImeIpc::CandidateUiOwner &owner
 void ResetRescoreRequeryBudget();
 void ApplyAiCandidate(const std::string &candidate, const std::string &identity, uint64_t generation,
                       const std::optional<metasequoia::OnlineQuery> &query);
-// 英文候选模式下要停靠在候选窗旁的 DR Dict 弹窗显示哪个词：高亮的英文候选（小写）；不该显示时为空。
+// 高亮候选为纯 ASCII 英文词时，停靠在候选窗旁的 DR Dict 弹窗显示哪个词：高亮词的小写形式；不该显示时为空。
 // 组页时随页面快照发给界面线程，由它连同候选卡片的位置交给 DrDictDock。
 // permanent：造词模式里亲手造的词，直接正式入库；其余落库（整句、云联想、AI）按临时自动新词处理。
 void EnqueueStoreUserPhraseTask(const std::string &pinyin, const std::string &word, bool pinyin_is_canonical = false,

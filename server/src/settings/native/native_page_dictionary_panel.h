@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-// Pieces shared by the dictionary page and the quick-phrase card of the tools page, both
+// Pieces shared by the dictionary page and seed dictionary manager,
 // ported from the former web page's dict.css: `.dict-card`, `.dict-toolbar`, `.dict-input`,
 // `.dict-table`, `.dict-pagination`, `.dict-dialog`, and the dictionaryRequest client.
 namespace native_settings
@@ -257,13 +257,6 @@ size_t OffsetAfterWrite(const std::string &action, size_t offset, ListOrder orde
 size_t LastPageOffset(size_t total, size_t pageSize);
 std::wstring PageStatus(size_t offset, size_t count, size_t total);
 
-// 五笔标签页的词库 id 跟随配置 input.wubi_schema：wubi86 → "wubi"（沿用原来的 id），wubi98 → "wubi98"，
-// wubixsj → "wubixsj"；不认识的值按 86。
-std::string WubiDictionaryId(const std::string &wubiSchema);
-bool IsWubiDictionaryId(const std::string &dictionary);
-// 「86 五笔词库」「98 五笔词库」「新世纪五笔词库」；不是五笔词库 id 时为空。
-std::wstring WubiDictionaryLabel(const std::string &dictionary);
-
 // Toolbar + hint + table + pagination of a `.dict-card`, with the dictionaryRequest client
 // behind it (modules/dict.ts and the quick-phrase half of modules/tools-settings.ts).
 class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
@@ -271,8 +264,7 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
   public:
     enum class Kind
     {
-        Dictionary, // quanpin / wubi / english, requestId prefix "dict-"
-        Quick,      // quick phrases, requestId prefix "quick-"
+        Dictionary, // quanpin / latin, requestId prefix "dict-"
         Seed,       // entries of one seed dictionary (edit / delete, no search), requestId prefix "seed-"
     };
 
@@ -280,7 +272,7 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
 
     // Adds toolbar, hint, header, table and pager to `column`.
     void AddTo(Column &column);
-    // dict.ts updateMode(): switches quanpin / wubi / english.
+    // dict.ts updateMode(): switches quanpin / latin.
     void SetDictionary(const std::string &dictionary);
     const std::string &Dictionary() const
     {
@@ -328,7 +320,6 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
     void RenderRows();
     void SyncPager();
     std::wstring EmptyText() const;
-    bool ExactMatch() const;
     std::array<std::wstring, 4> HeaderLabels() const;
 
     PageContext &context_;
@@ -361,8 +352,6 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
     bool dialogOpen_ = false;
 
     std::shared_ptr<DictInput> search_;
-    // Quick phrases only: 前缀匹配 / 精确匹配 inside the search box.
-    std::shared_ptr<Dropdown> match_;
     std::shared_ptr<Label> hint_;
     std::shared_ptr<DictTableHeader> header_;
     std::shared_ptr<DictTableBody> body_;

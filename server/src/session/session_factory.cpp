@@ -1,6 +1,5 @@
 #include "session_factory.h"
 
-#include "config/ime_config.h"
 #include "engine_input_session.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "utils/common_utils.h"
@@ -19,14 +18,4 @@ std::shared_ptr<IInputSession> CreateInputSessionFromConfig()
                                                              static_cast<std::int64_t>(std::time(nullptr)));
     });
     return std::make_shared<EngineInputSession>(SchemeType::Quanpin);
-}
-
-std::string DescribeConfiguredInputSessionBackendFromConfig()
-{
-    return GetConfiguredSessionBackend();
-}
-
-std::string DescribeEffectiveInputSessionBackendFromConfig()
-{
-    return "engine-quanpin";
 }

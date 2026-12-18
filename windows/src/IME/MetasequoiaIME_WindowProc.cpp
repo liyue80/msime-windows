@@ -1,5 +1,4 @@
 // The hidden message window: CMetasequoiaIME_WindowProc and its handlers, plus the theme registry
-// watcher and language-bar icon refresh that post to it.
 
 #include "Private.h"
 #include "Globals.h"
@@ -7,7 +6,6 @@
 #include "CandidateListUIPresenter.h"
 #include "CompositionProcessorEngine.h"
 #include "Compartment.h"
-#include "LanguageBar.h"
 #include "define.h"
 #include <debugapi.h>
 #include <namedpipeapi.h>
@@ -33,7 +31,6 @@ using namespace metasequoia_ime_detail;
 
 namespace
 {
-constexpr UINT REFRESH_LANG_BAR_THEME_DELAY_MS = 150;
 constexpr UINT CONNECT_NAMEDPIPE_MAX_RETRY_INTERVAL_MS = 2000;
 
 void SendCurrentImeStatusSnapshot(CMetasequoiaIME *pIME, bool assertsFocusOwnership = false)
@@ -65,253 +62,12 @@ void SendCurrentImeStatusSnapshot(CMetasequoiaIME *pIME, bool assertsFocusOwners
         engine->GetPunctuationMode(pIME->_GetThreadMgr(), pIME->_GetClientId()), assertsFocusOwnership);
 }
 
-// Applies a Server-pushed "commit this text, then keep the letters the user typed past it"
-// delivery (CommitCandidateAndContinue). The Server decides when to send it; this session owns
-// the edit-session and focus/epoch validation, delegating the actual composition surgery to
-// CMetasequoiaIME::_HandleCommitCandidateAndContinue.
-class CCommitCandidateAndContinueEditSession : public CEditSessionBase
-{
-  public:
-    CCommitCandidateAndContinueEditSession(CMetasequoiaIME *pTextService, ITfContext *pContext, std::wstring payload,
-                                           uint64_t focusToken, uint64_t compositionEpoch)
-        : CEditSessionBase(pTextService, pContext), _payload(std::move(payload)), _focusToken(focusToken),
-          _compositionEpoch(compositionEpoch)
-    {
-    }
-
-    STDMETHODIMP DoEditSession(TfEditCookie ec) override
-    {
-        // Focus or composition may have moved between the posted message and this grant; the
-        // delivery belongs to whichever session scheduled it and must not land in the next one.
-        if (!_pTextService->_IsFocusSessionCurrent(_focusToken, _pContext) ||
-            !_pTextService->_IsCompositionEpochCurrent(_compositionEpoch))
-        {
-            return S_FALSE;
-        }
-        return _pTextService->_HandleCommitCandidateAndContinue(ec, _pContext, _payload);
-    }
-
-  private:
-    std::wstring _payload;
-    uint64_t _focusToken;
-    uint64_t _compositionEpoch;
-};
-
 } // namespace
 
 //+---------------------------------------------------------------------------
 //
-// Theme registry watcher / language bar icon refresh
 //
 //----------------------------------------------------------------------------
-
-void CMetasequoiaIME::_RefreshLanguageBarThemeIcons()
-{
-    InvalidateTaskbarThemeCache();
-    CCompositionProcessorEngine *pEngine = GetCompositionProcessorEngine();
-    if (pEngine)
-    {
-        pEngine->RefreshLanguageBarIcons();
-    }
-}
-
-void CMetasequoiaIME::_RequestLanguageBarCapsIconRefresh()
-{
-    if (_msgWndHandle && IsWindow(_msgWndHandle))
-    {
-        PostMessage(_msgWndHandle, WM_RefreshLanguageBarTheme, 1, 0);
-    }
-}
-
-void CMetasequoiaIME::_StartThemeRegistryWatcher()
-{
-    if (_pThemeWatcherThread)
-    {
-        return;
-    }
-
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRegKeyPersonalizeTheme, 0, KEY_NOTIFY, &_themeRegKey) != ERROR_SUCCESS)
-    {
-        return;
-    }
-
-    _themeRegEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!_themeRegEvent)
-    {
-        RegCloseKey(_themeRegKey);
-        _themeRegKey = nullptr;
-        return;
-    }
-
-    if (RegNotifyChangeKeyValue(_themeRegKey, FALSE, REG_NOTIFY_CHANGE_LAST_SET, _themeRegEvent, TRUE) != ERROR_SUCCESS)
-    {
-        CloseHandle(_themeRegEvent);
-        _themeRegEvent = nullptr;
-        RegCloseKey(_themeRegKey);
-        _themeRegKey = nullptr;
-        return;
-    }
-
-    // Accent color changes do not touch Personalize: the taskbar palette step
-    // lives in AccentColorMenu under Explorer\Accent, with DWM\AccentColor as
-    // the fallback IsTaskbarDark reads. Both keys are watched. Optional:
-    // failure here leaves the theme-only watch running, same coverage as
-    // before.
-    auto startOptionalKeyWatch = [](LPCWSTR subKey, HKEY *keyOut, HANDLE *eventOut) {
-        if (RegOpenKeyExW(HKEY_CURRENT_USER, subKey, 0, KEY_NOTIFY, keyOut) != ERROR_SUCCESS)
-        {
-            return;
-        }
-        *eventOut = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        if (!*eventOut ||
-            RegNotifyChangeKeyValue(*keyOut, FALSE, REG_NOTIFY_CHANGE_LAST_SET, *eventOut, TRUE) != ERROR_SUCCESS)
-        {
-            if (*eventOut)
-            {
-                CloseHandle(*eventOut);
-                *eventOut = nullptr;
-            }
-            RegCloseKey(*keyOut);
-            *keyOut = nullptr;
-        }
-    };
-    startOptionalKeyWatch(kRegKeyDwm, &_dwmRegKey, &_dwmRegEvent);
-    startOptionalKeyWatch(kRegKeyExplorerAccent, &_accentRegKey, &_accentRegEvent);
-
-    _stopThemeWatcher.store(false);
-    _pThemeWatcherThread = new (std::nothrow) std::thread([this]() {
-        while (!_stopThemeWatcher.load(std::memory_order_acquire))
-        {
-            HANDLE events[3] = {_themeRegEvent, nullptr, nullptr};
-            HKEY keys[3] = {_themeRegKey, nullptr, nullptr};
-            DWORD count = 1;
-            if (_dwmRegEvent)
-            {
-                events[count] = _dwmRegEvent;
-                keys[count] = _dwmRegKey;
-                ++count;
-            }
-            if (_accentRegEvent)
-            {
-                events[count] = _accentRegEvent;
-                keys[count] = _accentRegKey;
-                ++count;
-            }
-            const DWORD wait = WaitForMultipleObjects(count, events, FALSE, INFINITE);
-            if (_stopThemeWatcher.load(std::memory_order_acquire))
-            {
-                break;
-            }
-            if (wait == WAIT_FAILED || wait >= WAIT_OBJECT_0 + count)
-            {
-                continue;
-            }
-
-            const DWORD fired = wait - WAIT_OBJECT_0;
-            ResetEvent(events[fired]);
-            RegNotifyChangeKeyValue(keys[fired], FALSE, REG_NOTIFY_CHANGE_LAST_SET, events[fired], TRUE);
-
-            const HWND ownerWindow = _msgWndHandle;
-            if (ownerWindow && IsWindow(ownerWindow))
-            {
-                PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 0, 0);
-            }
-        }
-    });
-
-    if (!_pThemeWatcherThread)
-    {
-        if (_dwmRegEvent)
-        {
-            CloseHandle(_dwmRegEvent);
-            _dwmRegEvent = nullptr;
-        }
-        if (_dwmRegKey)
-        {
-            RegCloseKey(_dwmRegKey);
-            _dwmRegKey = nullptr;
-        }
-        if (_accentRegEvent)
-        {
-            CloseHandle(_accentRegEvent);
-            _accentRegEvent = nullptr;
-        }
-        if (_accentRegKey)
-        {
-            RegCloseKey(_accentRegKey);
-            _accentRegKey = nullptr;
-        }
-        CloseHandle(_themeRegEvent);
-        _themeRegEvent = nullptr;
-        RegCloseKey(_themeRegKey);
-        _themeRegKey = nullptr;
-    }
-}
-
-void CMetasequoiaIME::_StopThemeRegistryWatcher()
-{
-    _stopThemeWatcher.store(true, std::memory_order_release);
-    if (_themeRegEvent)
-    {
-        SetEvent(_themeRegEvent);
-    }
-    if (_dwmRegEvent)
-    {
-        SetEvent(_dwmRegEvent);
-    }
-    if (_accentRegEvent)
-    {
-        SetEvent(_accentRegEvent);
-    }
-
-    if (_pThemeWatcherThread)
-    {
-        if (_pThemeWatcherThread->joinable())
-        {
-            _pThemeWatcherThread->join();
-        }
-        delete _pThemeWatcherThread;
-        _pThemeWatcherThread = nullptr;
-    }
-
-    if (_dwmRegEvent)
-    {
-        CloseHandle(_dwmRegEvent);
-        _dwmRegEvent = nullptr;
-    }
-
-    if (_dwmRegKey)
-    {
-        RegCloseKey(_dwmRegKey);
-        _dwmRegKey = nullptr;
-    }
-
-    if (_accentRegEvent)
-    {
-        CloseHandle(_accentRegEvent);
-        _accentRegEvent = nullptr;
-    }
-
-    if (_accentRegKey)
-    {
-        RegCloseKey(_accentRegKey);
-        _accentRegKey = nullptr;
-    }
-
-    if (_themeRegEvent)
-    {
-        CloseHandle(_themeRegEvent);
-        _themeRegEvent = nullptr;
-    }
-
-    if (_themeRegKey)
-    {
-        RegCloseKey(_themeRegKey);
-        _themeRegKey = nullptr;
-    }
-
-    _stopThemeWatcher.store(false, std::memory_order_release);
-}
 
 //+---------------------------------------------------------------------------
 //
@@ -592,12 +348,6 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             break;
         }
 
-        if (wParam == TIMER_REFRESH_LANG_BAR_THEME)
-        {
-            KillTimer(hWnd, TIMER_REFRESH_LANG_BAR_THEME);
-            pIME->_RefreshLanguageBarThemeIcons();
-            break;
-        }
         break;
     }
     case WM_IMEActivation: {
@@ -606,10 +356,6 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         break;
     }
     case WM_ThreadFocus: {
-        // Some Chromium/Electron window switches surface only as thread-focus
-        // changes. Refresh this thread's cached TSF language-bar item even when
-        // there was no document-focus transition.
-        pIME->_RefreshLanguageBarThemeIcons();
         if (!IsNamedpipeFocusStateOwner(pIME) || !IsNamedpipeThreadFocused())
         {
             break;
@@ -707,39 +453,6 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 KeystrokeState.Function = FUNCTION_CANCEL;
                 pIME->_InvokeKeyHandler(pContext, 0, 0, 0, KeystrokeState, FANY_IME_NO_REQUEST_ID, std::wstring(), 0,
                                         request.compositionEpoch, request.focusToken);
-                pContext->Release();
-            }
-            pDocMgrFocus->Release();
-        }
-        break;
-    }
-    case WM_CommitCandidateAndContinue: {
-        CMetasequoiaIME::WorkerCandidateCommit request;
-        if (!pIME->_TakeServerCandidateCommit(static_cast<UINT>(wParam), request))
-        {
-            break;
-        }
-        if (!pIME->_IsFocusSessionCurrent(request.focusToken) ||
-            !pIME->_IsCompositionEpochCurrent(request.compositionEpoch))
-        {
-            break;
-        }
-        ITfDocumentMgr *pDocMgrFocus = nullptr;
-        ITfContext *pContext = nullptr;
-
-        if (SUCCEEDED(pIME->_GetThreadMgr()->GetFocus(&pDocMgrFocus)) && pDocMgrFocus)
-        {
-            if (SUCCEEDED(pDocMgrFocus->GetTop(&pContext)) && pContext)
-            {
-                auto *pEditSession = new (std::nothrow) CCommitCandidateAndContinueEditSession(
-                    pIME, pContext, std::move(request.text), request.focusToken, request.compositionEpoch);
-                if (pEditSession)
-                {
-                    HRESULT editSessionHr = E_FAIL;
-                    pContext->RequestEditSession(pIME->_tfClientId, pEditSession, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE,
-                                                 &editSessionHr);
-                    pEditSession->Release();
-                }
                 pContext->Release();
             }
             pDocMgrFocus->Release();
@@ -946,67 +659,6 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         }
         break;
     }
-    case WM_AsyncCycleInputMode: {
-        CMetasequoiaIME::AsyncKeyRequest request;
-        if (!pIME->_TakeAsyncKeyRequest(WM_AsyncCycleInputMode, static_cast<UINT>(wParam), request))
-        {
-            break;
-        }
-        if (!pIME->_IsFocusSessionCurrent(request.focusToken) ||
-            !pIME->_IsCompositionEpochCurrent(request.compositionEpoch))
-        {
-            pIME->_FailSupersededAsyncKeyRequest(request);
-            break;
-        }
-        FanyImeNamedpipeDataToTsf *receivedData = nullptr;
-        if (!pIME->_PollCommitReply(WM_AsyncCycleInputMode, static_cast<UINT>(wParam), request, &receivedData))
-        {
-            // The request was re-queued and re-posted (or already failed): the
-            // handler yields the message pump without settling.
-            break;
-        }
-        // The edit handler parses the payload once and rejects malformed text
-        // through the same deferred-cycle failure policy.
-        if (receivedData->msg_type != Global::DataFromServerMsgType::TrilingualCycle)
-        {
-            const DeferredKeyFailureReason reason = IsDeliveredServerRequestId(request.requestId)
-                                                        ? DeferredKeyFailureReason::DeliveryAmbiguous
-                                                        : DeferredKeyFailureReason::TransportBroken;
-            if (request.deferredReplayToken != 0)
-            {
-                pIME->_FailDeferredKey(request.deferredReplayToken, reason);
-            }
-            else
-            {
-                pIME->_ResetSessionAfterFailure(DeferredKeyFailureKind::Transport);
-            }
-            break;
-        }
-
-        ITfDocumentMgr *documentMgr = nullptr;
-        ITfContext *context = nullptr;
-        bool handedOffReplay = false;
-        if (SUCCEEDED(pIME->_GetThreadMgr()->GetFocus(&documentMgr)) && documentMgr)
-        {
-            if (SUCCEEDED(documentMgr->GetTop(&context)) && context)
-            {
-                _KEYSTROKE_STATE keyState = {};
-                keyState.Category = CATEGORY_COMPOSING;
-                keyState.Function = FUNCTION_CYCLE_INPUT_MODE;
-                pIME->_InvokeKeyHandler(context, request.code, request.wch, 0, keyState, request.requestId,
-                                        receivedData->candidate_string, 0, request.compositionEpoch, request.focusToken,
-                                        request.deferredReplayToken);
-                handedOffReplay = true;
-                context->Release();
-            }
-            documentMgr->Release();
-        }
-        if (!handedOffReplay)
-        {
-            pIME->_FailDeferredKey(request.deferredReplayToken, DeferredKeyFailureReason::AsyncPostFailed);
-        }
-        break;
-    }
     case WM_AsyncServerCandidateKey: {
         CMetasequoiaIME::AsyncKeyRequest request;
         if (!pIME->_TakeAsyncKeyRequest(WM_AsyncServerCandidateKey, static_cast<UINT>(wParam), request))
@@ -1102,7 +754,6 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         }
         if (code >= 'A' && code <= 'Z')
         {
-            // A letter only takes this path as the paging helpcode trigger, and the Server answers it with
             // CompositionRestored alone. Anything else means the two sides no longer agree on the composition:
             // never commit it as text, resync instead.
             pIME->_FailDeferredKey(request.deferredReplayToken, DeferredKeyFailureReason::HostEditRejected);
@@ -1195,15 +846,6 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         pIME->_DrainPendingCandidatePresenterCleanup();
         break;
     }
-    case WM_RefreshLanguageBarTheme: {
-        if (wParam != 0)
-        {
-            pIME->_RefreshLanguageBarThemeIcons();
-            break;
-        }
-        SetTimer(hWnd, TIMER_REFRESH_LANG_BAR_THEME, REFRESH_LANG_BAR_THEME_DELAY_MS, nullptr);
-        break;
-    }
     case WM_ApplyPunctuationLock: {
         CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine();
         if (engine && Global::IsPunctuationLocked())
@@ -1248,14 +890,6 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         }
 
         pIME->_RunSmartPunctuationSendInputRewrite();
-        break;
-    }
-    case WM_SETTINGCHANGE: {
-        // Registry may not be flushed yet when the broadcast arrives.
-        if (lParam && _wcsicmp(reinterpret_cast<LPCWSTR>(lParam), L"ImmersiveColorSet") == 0)
-        {
-            SetTimer(hWnd, TIMER_REFRESH_LANG_BAR_THEME, REFRESH_LANG_BAR_THEME_DELAY_MS, nullptr);
-        }
         break;
     }
     default:

@@ -47,12 +47,6 @@ show_selected_bar = false
 selected_text = "#FFFFFF"
 selected_number = "#FFFFFF"
 # 单词 Notion Yellow、词性 Notion Orange；选中行橙底上单词换半透明白、词性换 Notion Brown。
-translation = "#FFDC49"
-translation_pos = "#FFA34480"
-translation_separator = "#FFDC4973"
-selected_translation = "rgba(255, 255, 255, 0.8)"
-selected_translation_pos = "rgba(100, 71, 58, 0.85)"
-selected_translation_separator = "rgba(255, 255, 255, 0.3608)"
 
 [candidate.dark.menu]
 background = "#6F8491"
@@ -72,12 +66,6 @@ show_selected_bar = false
 selected_text = "#1A1A1A"
 selected_number = "#1A1A1A"
 # 单词 Notion Orange、词性 Notion Red，选中行的淡黄高亮上单词换 Notion Brown。
-translation = "#D9730D"
-translation_pos = "#E03E3E80"
-translation_separator = "#D9730D73"
-selected_translation = "#64473A"
-selected_translation_pos = "#E03E3E80"
-selected_translation_separator = "#64473A73"
 
 [candidate.light.menu]
 background = "#E8F5F7"

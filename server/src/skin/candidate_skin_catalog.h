@@ -18,26 +18,14 @@ struct CandidateColors
     std::string border;
     std::string text;
     std::string number;
-    // 候选后的翻译文本。留空时沿用候选文字色并降到 62% 不透明度；设置后按原值绘制，选中行也不改。
-    std::string translation;
-    // 翻译里的词性（n. / adj. …）与义项分隔符（; / ；）。留空时与同一行的翻译同色。
-    // 包写了 translation 而没写这两项时，基础皮肤自带的词性/分隔符配色也一并作废，跟随新的翻译色。
-    std::string translationPos;
-    std::string translationSeparator;
     std::optional<bool> showSelectedBar;
     // 以下各项留空时的回退：candidate_text / preedit_text 用 text；preedit_caret / selected_bar 用 accent；
-    // selected_text / selected_number 用基础皮肤的选中行配色；selected_translation 用 translation，
-    // 再不行就是选中行文字色 × 0.62；preedit_background 透明；preedit_divider 不画。
+    // selected_text / selected_number 用基础皮肤的选中行配色；preedit_background 透明；preedit_divider 不画。
     std::string candidateText;
     std::string preeditText;
     std::string preeditCaret;
     std::string selectedText;
     std::string selectedNumber;
-    std::string selectedTranslation;
-    // 选中行的词性与分隔符。留空时用 translation_pos / translation_separator；包写了 selected_translation
-    // 而没写这两项时跟随 selected_translation。
-    std::string selectedTranslationPos;
-    std::string selectedTranslationSeparator;
     std::string selectedBar;
     std::string preeditBackground;
     std::string preeditDivider;
@@ -210,7 +198,7 @@ struct CandidateGeometry
     // 预编辑行的外边距（上右下左 DIP）
     std::optional<InsetsDip> preeditMarginDip;
     // 候选框最小宽度。写在 horizontal / vertical 子表里时只抬高那一种排布：
-    // 竖排给晚到的翻译留出并排位置，免得它换行后把列表撑出面板底边。
+    // 竖排给晚到的说明文字留出并排位置，免得它换行后把列表撑出面板底边。
     std::optional<Length> minWidthDip;
     // 卡片是否严格按候选文字宽度收紧，以及是否显示翻页箭头；写在 horizontal / vertical
     // 子表里时只改那一种排布，没写则沿用 [candidate_window] 的同名键。
@@ -405,7 +393,7 @@ bool IsCanvasBase(const std::string &base);
 // v2 图片（border_image.source、decorations.image）允许的扩展名：.png、.apng、.gif、.webp，不分大小写。
 bool IsAnimatableImagePath(const std::string &path);
 
-// 悬浮工具栏按钮键（status、fullwidth、punctuation、character_set、emoji、screen_keyboard、settings）的
+// 悬浮工具栏按钮键（status、fullwidth、punctuation、character_set、emoji、settings）的
 // 状态名，即 images 表的键；无状态的按钮是空表。不是按钮键时返回 nullptr。
 //   status: cn / en / ja / caps / en-candidate；fullwidth: full / half；punctuation: cn / en；
 //   character_set: simplified / traditional

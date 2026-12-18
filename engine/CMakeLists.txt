@@ -149,9 +149,6 @@ if(BUILD_TESTING)
     target_link_libraries(test_segmentation_contract PRIVATE MetasequoiaIme::Engine)
     add_test(NAME segmentation_contract COMMAND test_segmentation_contract)
 
-    # 候选结果的对照测试（R6 护栏）：同一（输入序列 + 前文 + 配置）在新建会话 / 重打 /
-    # 清缓存 / 插过别的输入之后必须给出逐字相同的候选集合、顺序与预编辑。词库由用例自建，
-    # 不依赖 product-lock 或本机安装的数据目录，也不依赖 sc.lm / .gram 是否存在。
     add_executable(test_candidate_consistency tests/src/test_candidate_consistency.cpp)
     if(MSVC)
         target_compile_options(test_candidate_consistency PRIVATE /utf-8)
@@ -159,24 +156,17 @@ if(BUILD_TESTING)
     target_link_libraries(test_candidate_consistency PRIVATE MetasequoiaIme::Engine)
     add_test(NAME candidate_consistency COMMAND test_candidate_consistency)
 
-    add_executable(test_windows_ipc_contract contracts/tests/windows_ipc_contract.cpp)
+    add_executable(test_retained_contracts contracts/tests/retained_contracts.cpp)
     if(MSVC)
-        target_compile_options(test_windows_ipc_contract PRIVATE /utf-8)
+        target_compile_options(test_retained_contracts PRIVATE /utf-8)
     endif()
-    add_test(NAME windows_ipc_contract COMMAND test_windows_ipc_contract)
+    add_test(NAME windows_ipc_contract COMMAND test_retained_contracts)
 
     add_executable(test_punctuation_contract contracts/tests/punctuation_contract.cpp)
     if(MSVC)
         target_compile_options(test_punctuation_contract PRIVATE /utf-8)
     endif()
     add_test(NAME punctuation_contract COMMAND test_punctuation_contract)
-
-    add_executable(test_japanese_romaji tests/src/test_japanese_romaji.cpp)
-    if(MSVC)
-        target_compile_options(test_japanese_romaji PRIVATE /utf-8)
-    endif()
-    target_link_libraries(test_japanese_romaji PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME japanese_romaji COMMAND test_japanese_romaji)
 
     add_executable(test_platform_api tests/src/test_platform_api.cpp tests/src/test_public_session.cpp)
     target_link_libraries(test_platform_api PRIVATE MetasequoiaIme::Engine)
@@ -186,48 +176,6 @@ if(BUILD_TESTING)
     target_link_libraries(test_data_path PRIVATE MetasequoiaIme::Engine)
     add_test(NAME data_path COMMAND test_data_path)
 
-    add_executable(test_runtime_isolation tests/src/test_runtime_isolation.cpp)
-    target_compile_definitions(test_runtime_isolation PRIVATE METASEQUOIA_TEST_PINYIN_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/googlepinyinime-rev/data/dict_pinyin.dat")
-    target_link_libraries(test_runtime_isolation PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME runtime_isolation COMMAND test_runtime_isolation)
-
-    add_executable(test_dictionary_state tests/src/test_dictionary_state.cpp)
-    target_link_libraries(test_dictionary_state PRIVATE MetasequoiaImeEngine)
-    add_test(NAME dictionary_state COMMAND test_dictionary_state)
-    add_test(NAME dictionary_state_capacity COMMAND test_dictionary_state --capacity)
-
-    add_executable(test_personal_dictionary tests/src/test_personal_dictionary.cpp)
-    target_link_libraries(test_personal_dictionary PRIVATE MetasequoiaImeEngine)
-    add_test(NAME personal_dictionary COMMAND test_personal_dictionary)
-
-    add_executable(test_candidate_removal tests/src/test_candidate_removal.cpp)
-    target_link_libraries(test_candidate_removal PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME candidate_removal COMMAND test_candidate_removal)
-
-    # These two are the disk-bound outliers. Both spend their time building, staging and tearing
-    # down dictionaries on disk rather than in the decoder, and Windows runs them 15-25x slower than
-    # the other platforms: runtime_isolation takes 10.6s there against 0.70s on macOS, and
-    # candidate_removal 7.6s against 0.30s. That leaves them alone in having single-digit headroom
-    # under the Windows job's 60s default, and a runner that lost disk throughput has already pushed
-    # runtime_isolation past it while the CPU-bound tests barely moved. A timeout is here to catch a
-    # hang, which is unbounded, so it is set against a hang rather than against the runner's best
-    # day; the other twenty tests keep the strict default.
-    set_tests_properties(runtime_isolation candidate_removal PROPERTIES TIMEOUT 300)
-
-    add_executable(test_fuzzy_pinyin tests/src/test_fuzzy_pinyin.cpp)
-    target_link_libraries(test_fuzzy_pinyin PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME fuzzy_pinyin COMMAND test_fuzzy_pinyin)
-
-    add_executable(test_engine_smoke tests/src/test_engine_smoke.cpp)
-    target_link_libraries(test_engine_smoke PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME engine_smoke COMMAND test_engine_smoke)
-
-    # 神经整句排序集成测试：需数据目录里备好 sentence-model*.safetensors，缺文件时优雅跳过。
-    add_executable(test_neural_sentence tests/src/test_neural_sentence.cpp)
-    target_link_libraries(test_neural_sentence PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME neural_sentence COMMAND test_neural_sentence)
-
-    # 不依赖发布模型：内存里拼一个极小模型，对拍两种 GELU 与 numpy 参考值。
     add_executable(test_neural_model_format tests/src/test_neural_model_format.cpp)
     if(MSVC)
         target_compile_options(test_neural_model_format PRIVATE /utf-8)
@@ -241,101 +189,28 @@ if(BUILD_TESTING)
         add_test(NAME neural_int8_linear COMMAND test_neural_int8_linear)
     endif()
 
-    add_executable(test_input_session tests/src/test_input_session.cpp)
-    target_compile_definitions(test_input_session PRIVATE METASEQUOIA_SKIP_FREQUENCY_TESTS)
-    target_link_libraries(test_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME input_session COMMAND test_input_session)
-
-    add_executable(test_frequency_input_session tests/src/test_input_session.cpp)
-    target_compile_definitions(test_frequency_input_session PRIVATE METASEQUOIA_FREQUENCY_TESTS_ONLY)
-    target_link_libraries(test_frequency_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME frequency_input_session COMMAND test_frequency_input_session)
-
-    add_executable(test_direct_helpcode tests/src/test_direct_helpcode.cpp)
-    target_link_libraries(test_direct_helpcode PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME direct_helpcode COMMAND test_direct_helpcode)
-
-    add_executable(test_english_input_session tests/src/test_english_input_session.cpp)
-    target_link_libraries(test_english_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME english_input_session COMMAND test_english_input_session)
-
-    add_executable(test_quick_phrase_input_session tests/src/test_quick_phrase_input_session.cpp)
-    target_link_libraries(test_quick_phrase_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME quick_phrase_input_session COMMAND test_quick_phrase_input_session)
-
-    add_executable(test_mixed_expressive_input_session tests/src/test_mixed_expressive_input_session.cpp)
-    target_link_libraries(test_mixed_expressive_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME mixed_expressive_input_session COMMAND test_mixed_expressive_input_session)
-
-    add_executable(test_wubi_mixed_input_session tests/src/test_wubi_mixed_input_session.cpp)
-    target_link_libraries(test_wubi_mixed_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME wubi_mixed_input_session COMMAND test_wubi_mixed_input_session)
-
-    add_executable(test_jianpin_input_session tests/src/test_jianpin_input_session.cpp)
-    target_link_libraries(test_jianpin_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME jianpin_input_session COMMAND test_jianpin_input_session)
-
-    add_executable(test_temporary_input_session tests/src/test_temporary_input_session.cpp)
-    target_link_libraries(test_temporary_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME temporary_input_session COMMAND test_temporary_input_session)
-
-    add_executable(test_japanese_candidates tests/src/test_japanese_candidates.cpp)
-    if(MSVC)
-        target_compile_options(test_japanese_candidates PRIVATE /utf-8)
-    endif()
-    target_link_libraries(test_japanese_candidates PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME japanese_candidates COMMAND test_japanese_candidates)
-
-    add_executable(test_local_modes tests/src/test_local_modes.cpp)
-    target_link_libraries(test_local_modes PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME local_modes COMMAND test_local_modes)
-
-    add_executable(test_latin_words tests/src/test_latin_words.cpp)
-    if(MSVC)
-        target_compile_options(test_latin_words PRIVATE /utf-8)
-    endif()
-    target_compile_definitions(test_latin_words PRIVATE METASEQUOIA_TEST_PINYIN_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/googlepinyinime-rev/data/dict_pinyin.dat")
-    target_link_libraries(test_latin_words PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME latin_words COMMAND test_latin_words)
-
-    add_executable(test_prefix_completion tests/src/test_prefix_completion.cpp)
-    if(MSVC)
-        target_compile_options(test_prefix_completion PRIVATE /utf-8)
-    endif()
-    target_compile_definitions(test_prefix_completion PRIVATE METASEQUOIA_TEST_PINYIN_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/googlepinyinime-rev/data/dict_pinyin.dat")
-    target_link_libraries(test_prefix_completion PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME prefix_completion COMMAND test_prefix_completion)
-
-    # Per-keystroke latency against the real dictionaries; run by hand, not by ctest.
-    add_executable(bench_input_session tests/src/bench_input_session.cpp)
-    target_link_libraries(bench_input_session PRIVATE MetasequoiaIme::Engine)
-
-    # Per-key latency with CPU / page-fault / disk-read attribution and the pressure modes that
-    # reproduce a paging spike; run by hand, not by ctest. Win32-only: it reads the process's
-    # page-fault and IO counters. The block above is otherwise portable, so it stays guarded.
-    if(WIN32)
-        add_executable(bench_key_latency_diag tests/src/bench_key_latency_diag.cpp)
-        target_link_libraries(bench_key_latency_diag PRIVATE MetasequoiaIme::Engine)
-    endif()
-
-    # Sentence-level segmentation evaluation (tests/data/quanpin_sentence_cases.tsv); run by hand, not by ctest.
     add_executable(eval_quanpin_sentence tests/src/eval_quanpin_sentence.cpp)
     target_link_libraries(eval_quanpin_sentence PRIVATE MetasequoiaIme::Engine)
 
-    # Prefix completion (#1343) ranking against the real dictionary and an optional sc.lm; run by hand, not by ctest.
     add_executable(eval_prefix_completion tests/src/eval_prefix_completion.cpp)
     if(MSVC)
         target_compile_options(eval_prefix_completion PRIVATE /utf-8)
     endif()
     target_link_libraries(eval_prefix_completion PRIVATE MetasequoiaIme::Engine)
 
-    # Run this benchmark by hand with the released dictionaries and neural models.
+    add_executable(eval_quanpin_autocorrect tests/src/eval_quanpin_autocorrect.cpp)
+    if(MSVC)
+        target_compile_options(eval_quanpin_autocorrect PRIVATE /utf-8)
+    endif()
+    target_link_libraries(eval_quanpin_autocorrect PRIVATE MetasequoiaIme::Engine)
+
     add_executable(bench_neural_rescore tests/src/bench_neural_rescore.cpp)
     target_link_libraries(bench_neural_rescore PRIVATE MetasequoiaIme::Engine)
 
-    add_executable(test_online_input_session tests/src/test_online_input_session.cpp)
-    target_link_libraries(test_online_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME online_input_session COMMAND test_online_input_session)
+    if(WIN32)
+        add_executable(bench_key_latency_diag tests/src/bench_key_latency_diag.cpp)
+        target_link_libraries(bench_key_latency_diag PRIVATE MetasequoiaIme::Engine)
+    endif()
 endif()
 
 option(METASEQUOIA_IME_BUILD_VOICE "Build shared voice input capabilities" OFF)

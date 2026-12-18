@@ -54,15 +54,12 @@ STDAPI CMetasequoiaIME::OnActivated(_In_ REFCLSID clsid, _In_ REFGUID guidProfil
 
     if (isActivated)
     {
-        _pCompositionProcessorEngine->ShowAllLanguageBarIcons();
-
         _pCompositionProcessorEngine->ConversionModeCompartmentUpdated(_pThreadMgr);
     }
     else
     {
         _DeleteCandidateList(FALSE, nullptr);
 
-        _pCompositionProcessorEngine->HideAllLanguageBarIcons();
     }
 
     return S_OK;

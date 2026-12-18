@@ -20,7 +20,6 @@
         "api_version": "1",
         "cloud": true,
         "chat": true,
-        "translation": true,
         "transcription": true,
         "streaming_transcription": false
       }
@@ -35,15 +34,14 @@
         "limit": "1"
       },
       "schemes": [
-        "pinyin",
-        "japanese"
+        "pinyin"
       ],
       "response": {
         "candidates": [
           "你好"
         ]
       },
-      "description": "拼写转候选，不是中文续写。pinyin 的 text 使用拼音（例如 haohaoxuexi），包含汉字时返回 400 pinyin_spelling_required；japanese 使用日语读音。"
+      "description": "拼写转候选，不是中文续写。pinyin 的 text 使用拼音（例如 haohaoxuexi），包含汉字时返回 400 pinyin_spelling_required。"
     },
     "chat": {
       "method": "POST",
@@ -78,21 +76,6 @@
             }
           }
         ]
-      }
-    },
-    "translation": {
-      "method": "POST",
-      "path": "/v1/translate",
-      "authenticated": true,
-      "content_type": "application/json",
-      "request": {
-        "text": "测试",
-        "source_lang": "AUTO",
-        "target_lang": "EN"
-      },
-      "response": {
-        "code": 200,
-        "data": "test"
       }
     },
     "transcription": {
@@ -138,7 +121,6 @@
     "chat_messages": 16,
     "chat_message_bytes": 16384,
     "chat_max_tokens": 2048,
-    "translation_input_bytes": 8192,
     "output_text_bytes": 65536,
     "chat_default_tokens": 2048,
     "stream_message_bytes": 1048576,

@@ -13,7 +13,7 @@
 | 文件信誉 | 每个版本、每次 nightly、每个 dev build 都是新的 SHA256。安全厂商的云端信誉库没有历史记录，新哈希在「未知」状态下容易被保守拦截。 |
 | 出现位置与频率 | 输入法组件会写系统目录、注册 COM/TSF、随登录启动。这些是正常安装行为，但对只看静态特征的模型来说，和持久化恶意软件的表面特征接近。 |
 
-误报是**文件级判定**，所以改剪贴板轮询之类的运行时逻辑不会降低这类拦截；能降低的是签名、版本资源、发布渠道和信誉积累。
+误报是**文件级判定**，所以运行时的局部逻辑改动不会降低这类拦截；能降低的是签名、版本资源、发布渠道和信誉积累。
 
 ## 三条通道的签名差异
 
@@ -84,7 +84,7 @@ Get-AuthenticodeSignature 'C:\Program Files\metasequoiaime\server\MetasequoiaIme
         InternalName, OriginalFilename, LegalCopyright
 ```
 
-8 个自研 EXE（Server、Watchdog、DictionaryReplay、DictionaryBuild、EmojiPanel、KeyboardPanel、HandwritingPanel、Settings）的预期字段：
+6 个自研 EXE（Server、Watchdog、DictionaryReplay、DictionaryBuild、EmojiPanel、Settings）的预期字段：
 
 | 字段 | 预期值 |
 |---|---|

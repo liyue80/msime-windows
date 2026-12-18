@@ -223,7 +223,6 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
 
     _InitTextEditSink(pDocMgrFocus);
 
-    _UpdateLanguageBarOnSetFocus(pDocMgrFocus);
 
     //
     // We have to hide/unhide candidate list depending on whether they are

@@ -10,7 +10,7 @@
 namespace ApiCredentialTest::detail
 {
 // 探测发出去的必须是真实联想请求，而不是另一个「看起来差不多」的请求体。
-// 以前这里手写 {"messages":[user "Reply OK"]}，与 BuildRequestBody 各自演化：
+// 探测请求体由 BuildRequestBody 生成，保证测试和正式请求的形状一致：
 // 探测没有 system 提示词、没有 response_format、输出上限 1，而验收却按联想格式卡，
 // 于是任何按字面回答 "OK" 的模型都会被判成「回复格式不对」（issue #1265）。
 // 复用一个构造器之后，提示词、输出格式策略、token 上限和 thinking 分支都不会再跑偏。

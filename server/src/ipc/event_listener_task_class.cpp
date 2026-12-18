@@ -28,7 +28,6 @@ TaskClass ClassifyTask(TaskType type)
     case TaskType::IMESwitch:
     case TaskType::PuncSwitch:
     case TaskType::DoubleSingleByteSwitch:
-    case TaskType::LangbarRightClick:
     case TaskType::UiCommitCandidate:
     case TaskType::UiCommitCandidateAt:
     case TaskType::UiPageUp:

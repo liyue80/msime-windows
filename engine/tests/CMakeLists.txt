@@ -8,17 +8,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-# 直接链接 engine/CMakeLists.txt 的正式引擎库，不再手抄一份源文件清单。
-# 手抄的清单曾经漏掉新增的 local_modes/local_database.cpp，imetest 因此链接
-# 失败；也没有正式构建给 googlepinyinime 加的 /FI pinyin_file_io.h 和 /utf-8，
-# 测的不是出货的那份引擎。依赖、编译选项和 NOMINMAX/UNICODE 等公开定义都随
-# MetasequoiaIme::Engine 传过来。关掉 BUILD_TESTING，免得把引擎自己的 ctest
-# 目标也一并构建进来。
+# 直接链接 engine/CMakeLists.txt 的正式引擎库，使用与正式构建相同的依赖、编译选项
+# 和 NOMINMAX/UNICODE 等公开定义。关掉 BUILD_TESTING，免得把引擎自己的 ctest 目标
+# 也一并构建进来。
 set(BUILD_TESTING OFF)
 add_subdirectory(".." "engine")
 
-# imetest 的 main 在 test_pinyin.cpp。
-add_executable(imetest "./src/test_pinyin.cpp")
+# imetest 的 main 在 test_candidate_consistency.cpp。
+add_executable(imetest "./src/test_candidate_consistency.cpp")
 target_compile_options(imetest PRIVATE /Zc:__cplusplus)
 target_link_libraries(imetest PRIVATE MetasequoiaIme::Engine)
 

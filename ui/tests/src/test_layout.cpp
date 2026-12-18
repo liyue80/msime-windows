@@ -225,42 +225,6 @@ TEST_CASE(horizontal_stack_panel_advances_along_x)
     REQUIRE_NEAR(second->GetBounds().x, 66.0f);
 }
 
-TEST_CASE(horizontal_candidate_translation_uses_a_second_line)
-{
-    CandidateList list(28.0f);
-    list.SetOrientation(CandidateList::Orientation::Horizontal);
-    list.SetItems({{L"1", L"candidate", L"", L""}});
-    const SizeF plain = list.MeasureInLayout({1000.0f, 1000.0f});
-
-    list.SetItems({{L"1", L"candidate", L"", L"word"}});
-    const SizeF translated = list.MeasureInLayout({1000.0f, 1000.0f});
-    REQUIRE_NEAR(translated.width, plain.width);
-    REQUIRE_NEAR(translated.height, plain.height + 16.0f * 0.78f * 1.25f);
-
-    list.SetItems({{L"1", L"candidate", L"", L"a translation wider than the candidate"}});
-    REQUIRE(list.MeasureInLayout({1000.0f, 1000.0f}).width > translated.width);
-
-    list.SetItems({{L"1", L"candidate", L"", L""}});
-    REQUIRE_NEAR(list.MeasureInLayout({1000.0f, 1000.0f}).height, plain.height);
-}
-
-TEST_CASE(horizontal_candidate_translation_keeps_the_row_bottom_padding_below_it)
-{
-    // 行高里的底部内边距挪到翻译下面，而不是夹在候选与翻译之间；挪动不应让整行变高。
-    CandidateList list(38.0f);
-    CandidateList::Appearance appearance;
-    appearance.itemHeight = 38.0f;
-    appearance.contentPadBottom = 5.0f;
-    list.SetAppearance(appearance);
-    list.SetOrientation(CandidateList::Orientation::Horizontal);
-    list.SetItems({{L"1", L"candidate", L"", L"word"}});
-    const float translationH = appearance.fontSize * 0.78f * 1.25f;
-    REQUIRE_NEAR(list.MeasureInLayout({1000.0f, 1000.0f}).height, 38.0f + translationH);
-    list.ArrangeInLayout({0.0f, 0.0f, 1000.0f, 38.0f + translationH});
-    const RectF item = list.GetItemBounds(0);
-    REQUIRE_NEAR(item.height, 38.0f + translationH);
-}
-
 TEST_CASE(justified_horizontal_candidates_spread_spare_width_to_the_right_edge)
 {
     CandidateList list(28.0f);
@@ -270,7 +234,7 @@ TEST_CASE(justified_horizontal_candidates_spread_spare_width_to_the_right_edge)
     appearance.justifyHorizontalRows = true;
     list.SetAppearance(appearance);
     list.SetOrientation(CandidateList::Orientation::Horizontal);
-    list.SetItems({{L"1", L"候选", L"", L""}, {L"2", L"候选", L"", L""}});
+    list.SetItems({{L"1", L"候选", L""}, {L"2", L"候选", L""}});
     const SizeF natural = list.MeasureInLayout({1000.0f, 1000.0f});
     const float naturalFirstWidth = list.GetItemBounds(0).width;
 
@@ -290,7 +254,7 @@ TEST_CASE(vertical_candidate_rows_fill_a_wider_arranged_width)
     // 每一行都应铺满该宽度，使选中高亮与命中区域覆盖整行。
     CandidateList list(28.0f);
     list.SetOrientation(CandidateList::Orientation::Vertical);
-    list.SetItems({{L"1", L"里", L"(aA)", L""}, {L"2", L"力", L"(gP)", L""}});
+    list.SetItems({{L"1", L"里", L"(aA)"}, {L"2", L"力", L"(gP)"}});
 
     const SizeF natural = list.MeasureInLayout({1000.0f, 1000.0f});
     REQUIRE(natural.width < 200.0f); // 自然宽度明显窄于目标行宽
@@ -308,7 +272,7 @@ TEST_CASE(vertical_candidate_rows_fill_a_wider_arranged_width)
 
 TEST_CASE(uniform_vertical_rows_do_not_follow_their_text)
 {
-    // 定高行：emoji、带辅助码或翻译的候选与普通汉字候选一样高，整列高度只看行数。
+    // 定高行：emoji 和带辅助码的候选与普通汉字候选一样高，整列高度只看行数。
     CandidateList list(28.0f);
     CandidateList::Appearance appearance;
     appearance.itemHeight = 28.0f;
@@ -316,9 +280,9 @@ TEST_CASE(uniform_vertical_rows_do_not_follow_their_text)
     appearance.uniformRowHeight = true;
     list.SetAppearance(appearance);
     list.SetOrientation(CandidateList::Orientation::Vertical);
-    list.SetItems({{L"1", L"汉字", L"", L""},
-                   {L"2", L"😀🎉", L"", L""},
-                   {L"3", L"候选", L"(aA)", L"a translation that is much too long to fit on the row"}});
+    list.SetItems({{L"1", L"汉字", L""},
+                   {L"2", L"😀🎉", L""},
+                   {L"3", L"候选", L"(aA)"}});
     const SizeF measured = list.MeasureInLayout({160.0f, 1000.0f});
     list.ArrangeInLayout({0.0f, 0.0f, 160.0f, measured.height});
 
@@ -339,7 +303,7 @@ TEST_CASE(vertical_candidate_rows_fill_min_width_card)
     // 短候选项时，卡片被最小宽度撑大，行高亮仍应铺满卡片内宽。
     auto list = std::make_shared<CandidateList>(28.0f);
     list->SetOrientation(CandidateList::Orientation::Vertical);
-    list->SetItems({{L"1", L"我", L"(pD)", L""}, {L"2", L"握", L"(fT)", L""}});
+    list->SetItems({{L"1", L"我", L"(pD)"}, {L"2", L"握", L"(fT)"}});
 
     auto body = std::make_shared<StackPanel>(2.0f);
     body->AddChild(list);
@@ -369,7 +333,7 @@ TEST_CASE(vertical_candidate_rows_stay_full_width_after_paint_remeasure)
     // （可能命中排布缓存而跳过）。行矩形仍须铺满列表宽度。
     CandidateList list(28.0f);
     list.SetOrientation(CandidateList::Orientation::Vertical);
-    list.SetItems({{L"1", L"我", L"(pD)", L""}, {L"2", L"握", L"(fT)", L""}});
+    list.SetItems({{L"1", L"我", L"(pD)"}, {L"2", L"握", L"(fT)"}});
 
     const float arrangedWidth = 200.0f;
 
@@ -386,23 +350,6 @@ TEST_CASE(vertical_candidate_rows_stay_full_width_after_paint_remeasure)
     REQUIRE_NEAR(list.GetItemBounds(1).width, arrangedWidth);
 }
 
-TEST_CASE(horizontal_candidate_translation_area_activates_the_candidate)
-{
-    Window window(L"candidate-test", L"", 1000, 1000);
-    CandidateList list(28.0f);
-    list.Attach(&window);
-    list.SetOrientation(CandidateList::Orientation::Horizontal);
-    list.SetItems({{L"1", L"candidate", L"", L"word"}, {L"2", L"candidate", L"", L"word"}});
-    const SizeF size = list.MeasureInLayout({1000.0f, 1000.0f});
-    list.ArrangeInLayout({0.0f, 0.0f, size.width, size.height});
-    size_t activated = 0;
-    list.SetOnItemActivated([&](size_t index) { activated = index; });
-    const POINT point{static_cast<LONG>(size.width - 2.0f), static_cast<LONG>(size.height - 2.0f)};
-    REQUIRE(list.OnMouseDown(point, MK_LBUTTON));
-    REQUIRE(list.OnMouseUp(point, 0));
-    REQUIRE(activated == 1);
-}
-
 TEST_CASE(horizontal_candidates_are_widened_to_the_minimum_item_width)
 {
     CandidateList list(28.0f);
@@ -412,7 +359,7 @@ TEST_CASE(horizontal_candidates_are_widened_to_the_minimum_item_width)
     appearance.minItemWidth = 90.0f;
     list.SetAppearance(appearance);
     list.SetOrientation(CandidateList::Orientation::Horizontal);
-    list.SetItems({{L"1", L"a", L"", L""}, {L"2", L"b", L"", L""}});
+    list.SetItems({{L"1", L"a", L""}, {L"2", L"b", L""}});
     const SizeF size = list.MeasureInLayout({1000.0f, 1000.0f});
     list.ArrangeInLayout({0.0f, 0.0f, size.width, size.height});
     REQUIRE_NEAR(list.GetItemBounds(0).width, 90.0f);
@@ -434,11 +381,11 @@ TEST_CASE(grid_candidates_share_equal_columns_and_wide_items_span_several)
     appearance.gridColumns = 4;
     list.SetAppearance(appearance);
     list.SetOrientation(CandidateList::Orientation::Horizontal);
-    list.SetItems({{L"", L"a", L"", L""},
-                   {L"", L"b", L"", L""},
-                   {L"", L"longer word", L"", L""},
-                   {L"", L"c", L"", L""},
-                   {L"", L"d", L"", L""}});
+    list.SetItems({{L"", L"a", L""},
+                   {L"", L"b", L""},
+                   {L"", L"longer word", L""},
+                   {L"", L"c", L""},
+                   {L"", L"d", L""}});
     // 316 DIP fits four 60 DIP columns; (316 - 3 * 4) / 4 = 76 each.
     const SizeF size = list.MeasureInLayout({316.0f, 1000.0f});
     list.ArrangeInLayout({0.0f, 0.0f, 316.0f, size.height});
@@ -463,7 +410,7 @@ TEST_CASE(fit_content_candidates_measure_without_minimum_width_or_slack)
 {
     CandidateList list(28.0f);
     list.SetOrientation(CandidateList::Orientation::Vertical);
-    list.SetItems({{L"1", L"a", L"", L""}});
+    list.SetItems({{L"1", L"a", L""}});
     // Without fitContent a short list is floored to 80 DIP.
     REQUIRE_NEAR(list.MeasureInLayout({1000.0f, 1000.0f}).width, 80.0f);
 
@@ -483,33 +430,20 @@ TEST_CASE(fit_content_candidates_measure_without_minimum_width_or_slack)
     REQUIRE_NEAR(list.MeasureInLayout({1000.0f, 1000.0f}).width, bare + 5.0f);
 }
 
-TEST_CASE(vertical_candidate_translation_stays_on_the_same_line)
-{
-    CandidateList list(28.0f);
-    list.SetOrientation(CandidateList::Orientation::Horizontal);
-    list.SetItems({{L"1", L"candidate", L"", L"word"}});
-    const SizeF horizontal = list.MeasureInLayout({1000.0f, 1000.0f});
-
-    list.SetOrientation(CandidateList::Orientation::Vertical);
-    const SizeF vertical = list.MeasureInLayout({1000.0f, 1000.0f});
-    REQUIRE_NEAR(vertical.height, 28.0f);
-    REQUIRE(vertical.width > horizontal.width);
-}
-
 TEST_CASE(horizontal_candidates_wrap_and_keep_their_click_indices_at_each_dpi)
 {
     Window window(L"candidate-wrap-test", L"", 1000, 1000);
     CandidateList list(28.0f);
     list.Attach(&window);
     list.SetOrientation(CandidateList::Orientation::Horizontal);
-    list.SetItems({{L"1", L"候选文字", L"", L""}});
+    list.SetItems({{L"1", L"候选文字", L""}});
     const float width = list.MeasureInLayout({1000.0f, 1000.0f}).width + 1.0f;
-    list.SetItems({{L"1", L"候选文字", L"", L""},
-                   {L"2", L"候选文字", L"", L""},
-                   {L"3", L"候选文字", L"", L""},
-                   {L"4", L"候选文字", L"", L""},
-                   {L"5", L"候选文字", L"", L""},
-                   {L"6", L"候选文字", L"", L""}});
+    list.SetItems({{L"1", L"候选文字", L""},
+                   {L"2", L"候选文字", L""},
+                   {L"3", L"候选文字", L""},
+                   {L"4", L"候选文字", L""},
+                   {L"5", L"候选文字", L""},
+                   {L"6", L"候选文字", L""}});
     const SizeF wrapped = list.MeasureInLayout({width, 1000.0f});
     REQUIRE_NEAR(wrapped.height, 6.0f * 28.0f + 5.0f * 2.0f);
     list.ArrangeInLayout({10.0f, 20.0f, width, wrapped.height});
@@ -539,11 +473,11 @@ TEST_CASE(long_candidate_text_wraps_and_the_following_candidate_remains_clickabl
     for (auto orientation : {CandidateList::Orientation::Horizontal, CandidateList::Orientation::Vertical})
     {
         list.SetOrientation(orientation);
-        list.SetItems({{L"1", std::wstring(60, L'字'), L"(aux)", L"translation"}});
+        list.SetItems({{L"1", std::wstring(60, L'字'), L"(aux)"}});
         const SizeF first = list.MeasureInLayout({140.0f, 2000.0f});
         REQUIRE(first.height > 56.0f);
         REQUIRE(first.width <= 140.0f);
-        list.SetItems({{L"1", std::wstring(60, L'字'), L"(aux)", L"translation"}, {L"2", L"下一个", L"", L""}});
+        list.SetItems({{L"1", std::wstring(60, L'字'), L"(aux)"}, {L"2", L"下一个", L""}});
         const SizeF all = list.MeasureInLayout({140.0f, 2000.0f});
         REQUIRE(all.height >= first.height + 30.0f);
         list.ArrangeInLayout({0.0f, 0.0f, all.width, all.height});
@@ -556,30 +490,15 @@ TEST_CASE(long_candidate_text_wraps_and_the_following_candidate_remains_clickabl
     }
 }
 
-TEST_CASE(long_annotation_and_translation_increase_candidate_height)
-{
-    CandidateList list(28.0f);
-    for (auto orientation : {CandidateList::Orientation::Horizontal, CandidateList::Orientation::Vertical})
-    {
-        list.SetOrientation(orientation);
-        list.SetItems({{L"1", L"short", L"", L""}});
-        const SizeF plain = list.MeasureInLayout({140.0f, 2000.0f});
-        list.SetItems({{L"1", L"short", std::wstring(60, L'a'), std::wstring(100, L'b')}});
-        const SizeF annotated = list.MeasureInLayout({140.0f, 2000.0f});
-        REQUIRE(annotated.height > plain.height * 3.0f);
-        REQUIRE(annotated.width <= 140.0f);
-    }
-}
-
 TEST_CASE(candidate_arrangement_reflows_when_the_final_slot_is_narrower)
 {
     Window window(L"candidate-arrange-test", L"", 1000, 1000);
     CandidateList list(28.0f);
     list.Attach(&window);
     list.SetOrientation(CandidateList::Orientation::Horizontal);
-    list.SetItems({{L"1", L"candidate", L"", L""}});
+    list.SetItems({{L"1", L"candidate", L""}});
     const float width = list.MeasureInLayout({1000.0f, 1000.0f}).width + 1.0f;
-    list.SetItems({{L"1", L"candidate", L"", L""}, {L"2", L"candidate", L"", L""}});
+    list.SetItems({{L"1", L"candidate", L""}, {L"2", L"candidate", L""}});
     list.MeasureInLayout({1000.0f, 1000.0f});
     list.Arrange({0.0f, 0.0f, width, 58.0f});
     size_t activated = 99;

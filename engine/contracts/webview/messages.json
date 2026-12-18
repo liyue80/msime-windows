@@ -21,16 +21,6 @@
         "settings"
       ]
     },
-    "openHelpcodeDirectory": {
-      "surfaces": [
-        "settings"
-      ]
-    },
-    "openShuangpinDirectory": {
-      "surfaces": [
-        "settings"
-      ]
-    },
     "collocationModelDownload": {
       "surfaces": [
         "settings"
@@ -179,11 +169,6 @@
       ]
     },
     "latticeModelStatusRequest": {
-      "surfaces": [
-        "settings"
-      ]
-    },
-    "openHandwritingPanel": {
       "surfaces": [
         "settings"
       ]
@@ -410,12 +395,6 @@
           "service": {
             "type": "string",
             "enum": [
-              "translation.tencent",
-              "translation.aliyun",
-              "translation.niutrans",
-              "translation.bilibili",
-              "translation.custom",
-              "translation.ai",
               "voice.asr",
               "voice.polish",
               "ai.assistant"
@@ -532,11 +511,6 @@
             "type": "string",
             "enum": [
               "quanpin",
-              "wubi",
-              "wubi98",
-              "wubixsj",
-              "english",
-              "quick",
               "latin",
               "seeds"
             ]
@@ -766,12 +740,6 @@
         ],
         "additionalProperties": false
       }
-    },
-    "openKeyboardPanel": {
-      "surfaces": [
-        "settings",
-        "toolbar"
-      ]
     },
     "candidate": {
       "surfaces": [
@@ -1041,62 +1009,12 @@
         "menu"
       ]
     },
-    "keyboardPanel": {
-      "surfaces": [
-        "menu"
-      ]
-    },
-    "handwritingPanel": {
-      "surfaces": [
-        "menu"
-      ]
-    },
     "voiceInput": {
       "surfaces": [
         "menu"
       ]
     },
-    "changeInputScheme": {
-      "surfaces": [
-        "menu"
-      ],
-      "data": {
-        "type": "string",
-        "enum": [
-          "quanpin",
-          "shuangpin",
-          "wubi"
-        ]
-      }
-    },
-    "inputSchemeSubmenu": {
-      "surfaces": [
-        "menu"
-      ],
-      "data": {
-        "type": "object",
-        "properties": {
-          "open": {
-            "type": "boolean"
-          },
-          "width": {
-            "type": "number",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "open",
-          "width"
-        ],
-        "additionalProperties": false
-      }
-    },
     "ready": {
-      "surfaces": [
-        "toolbar"
-      ]
-    },
-    "exitEnglishInputMode": {
       "surfaces": [
         "toolbar"
       ]

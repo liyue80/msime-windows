@@ -12,11 +12,7 @@ Every claim below is checkable against this repository. Where a default matters,
 
 **Jev is an optional candidate-selection provider.** Selecting `jev` under `[ai_assistant]` uses TypeSafe's Choice endpoint (`https://api.typesafe.ai/v1/systemone`) instead of Chat Completions. Each request sends the segmented pinyin, recent committed context from the current focus session (up to 1024 UTF-8 bytes before credential-like text filtering), and up to 32 matching local candidates, including matching user-dictionary entries. The service selects one existing candidate or abstains; it does not generate new candidate text. Requests are disabled in fields reported as sensitive by the host. Ordinary composition context and candidate text are still sent to TypeSafe, whose privacy terms apply. A custom endpoint receives the same data instead of TypeSafe, and the token may be left empty for endpoints that do not require one; the official endpoint is never contacted without a token. Turn off AI candidate suggestions to stop these requests.
 
-**Candidate translation is off by default.** It only runs after you turn on 设置 → 输入 → 候选词翻译. New installations then use the free Bilibili Index-Translate API (`https://index-translate.bilibili.com`), which needs no credentials. Candidate text that the local dictionaries could not gloss is sent there, together with the selected model name (`Index-Translate-2B` by default). Upgrades keep the provider you already had, and an existing configuration is never switched to Bilibili automatically. The other providers ship with placeholder or empty credentials, so nothing is sent to them until you enter real keys. The same placeholder check rejects `<YOUR_...>` values for every provider. When `[translation] provider` is empty, as it is in configurations from older versions, the provider is derived from the legacy per-provider `enabled` flags, so a configuration that only fills in one provider's keys also sends requests. Once configured, candidate text goes to the endpoint of the provider you chose: Bilibili Index-Translate, Tencent Cloud (`https://tmt.tencentcloudapi.com`), Alibaba Cloud Machine Translation (`https://mt.aliyuncs.com`), NiuTrans (`https://api.niutrans.com`), your own DeepLX-compatible endpoint, or the Chat Completions endpoint of your AI assistant provider. Translations are display metadata and never change the text that is committed.
-
 **Voice input requires a token you supply.** `[voice_input] voice_input` ships as `true` with a placeholder ASR token, so the hotkeys do nothing over the network until a real token is entered. Once configured, recorded audio is uploaded to the configured endpoint — Doubao (`wss://openspeech.bytedance.com/...`), OpenAI, SiliconFlow or Groq. If text polishing is enabled, the returned transcript is additionally sent to the configured Chat Completions endpoint.
-
-**The update check runs only when you press the button.** 设置 → 关于 → 检查更新 fetches `https://msime.app/update.json` and compares the version. There is no background or scheduled update check, and the request carries no identifier beyond the IP address and a cache-busting timestamp.
 
 ## No telemetry
 
@@ -32,7 +28,7 @@ Turning the switch off stops new recordings; existing counters are kept until th
 
 ## Local data
 
-Settings live in `%LOCALAPPDATA%\metasequoiaime\config.toml`. Learned word frequencies and user-created words are stored in `%LOCALAPPDATA%\metasequoiaime\msime_user.db`. Diagnostic logs are written to `%LOCALAPPDATA%\metasequoiaime\log\` and record process lifecycle and error conditions, not typed content. Clipboard history is disabled by default (`clipboard_history = false`); when enabled it records copied text locally and is cleared as soon as it is switched off.
+Settings live in `%LOCALAPPDATA%\metasequoiaime\config.toml`. Learned word frequencies and user-created words are stored in `%LOCALAPPDATA%\metasequoiaime\msime_user.db`. Diagnostic logs are written to `%LOCALAPPDATA%\metasequoiaime\log\` and record process lifecycle and error conditions, not typed content.
 
 **API tokens are stored in plain text in `config.toml`.** This differs from the other platforms — macOS and iOS use the Keychain, and Linux uses the desktop Secret Service — and it means anything able to read that file can read the tokens. Use provider tokens scoped to this purpose, and treat the file as a secret when backing up or syncing the profile directory.
 
@@ -40,7 +36,7 @@ All of these files sit in the current user's profile and are protected only by t
 
 ## Uninstall
 
-Uninstalling deletes `%LOCALAPPDATA%\metasequoiaime` and `%PROGRAMDATA%\metasequoiaime` in full, including the user dictionary, settings and any installed skins. Back up `msime_user.db` first if you want to keep learned words. An in-place upgrade behaves differently: it preserves `msime_user.db`, `stats.db`, `config.toml`, `config.base.toml`, `custom_translations.txt`, and the `skins`, `shuangpin`, `models` and `helpcodes\custom` directories, and replaces everything else.
+Uninstalling deletes `%LOCALAPPDATA%\metasequoiaime` and `%PROGRAMDATA%\metasequoiaime` in full, including the user dictionary, settings and any installed skins. Back up `msime_user.db` first if you want to keep learned words. An in-place upgrade behaves differently: it preserves `msime_user.db`, `stats.db`, `config.toml`, `config.base.toml`, and the `skins` and `models` directories, and replaces everything else.
 
 ## General
 

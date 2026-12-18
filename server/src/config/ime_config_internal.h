@@ -30,12 +30,6 @@ constexpr int kFloatingToolbarFontSizeDefault = 22;
 constexpr int kFloatingToolbarAutoHideDelayMin = 1;
 constexpr int kFloatingToolbarAutoHideDelayMax = 60;
 constexpr int kFloatingToolbarAutoHideDelayDefault = 5;
-constexpr int kEnglishMixedInputMinCharsMin = 1;
-constexpr int kEnglishMixedInputMinCharsMax = 8;
-constexpr int kEnglishMixedInputMinCharsDefault = 2;
-constexpr int kEnglishMixedInputFirstPageCountMin = 1;
-constexpr int kEnglishMixedInputFirstPageCountMax = 3;
-constexpr int kEnglishMixedInputFirstPageCountDefault = 1;
 
 // Config key ↔ engine rule bit. The key mirrors the enumerator name lowercased, so the
 // only mapping to review is this table; the bit position lives in the enum itself.
@@ -104,15 +98,7 @@ struct ConfigValueUpdate
     std::string value;
 };
 
-// 配置状态：定义与初始化顺序都在 ime_config.cpp。
-enum class ActiveInputMode
-{
-    Configured,
-    Chinese,
-    Japanese
-};
-// The key thread reads the language without the config lock. These mirror
-// g_input_mode and [keybindings] trilingual_cycle for those lock-free reads.
+// The key thread reads the language without the config lock.
 extern std::string g_character_set;
 extern std::string g_default_ime_mode;
 extern std::string g_ime_mode_scope;
@@ -133,7 +119,6 @@ extern std::atomic_bool g_tsf_diagnostic_log_enabled;
 extern std::atomic_bool g_statistics_enabled;
 extern std::string g_statistics_retention;
 extern std::string g_candidate_text_color;
-// 混输时给拼音候选附上该词的五笔全码，供用户边打拼音边学五笔。
 extern bool g_escape_keeps_selected_word;
 extern std::string g_tsf_preedit_style;
 extern bool g_quanpin_autocorrect_transposition;
@@ -228,11 +213,8 @@ extern std::mutex g_sync_mutex;
 extern SyncConfig g_sync; // guarded by g_sync_mutex
 extern std::filesystem::path g_config_path;
 
-// ime_config_input.cpp：按用户选的行内预编辑样式、「双拼显示全拼」开关和当前方案算出 TSF 实际
-// 使用的样式，写进 GlobalSettings。
+// ime_config_input.cpp：把用户选的行内预编辑样式写进 GlobalSettings。
 void RefreshEffectiveTsfPreeditStyle();
-// ime_config_shuangpin.cpp：内置方案直接返回 true；自定义方案重新读文件、解析并登记给引擎，
-// 文件缺失或写错时返回 false，调用方据此回落到小鹤。
 VoiceInputConfig SnapshotVoiceInput();
 bool IsValidCandidateSkinId(const std::string &skin);
 bool IsValidCandidateFixedBadgeStyle(const std::string &style);
@@ -241,8 +223,6 @@ bool IsValidSettingsWindowLinger(const std::string &linger);
 std::string AiAssistantTokenSlotKey(std::string_view provider);
 // 实现在 ime_config_services.cpp；声明与注释见 ime_config.h 的同名条目。
 bool SetConfiguredAiAssistantProviderValue(std::string_view provider, std::string_view field, const std::string &value);
-// ime_config_services.cpp：按当前各段全局配置重建候选词翻译快照。改动 provider、腾讯云、
-// 阿里云、自定义翻译、小牛翻译或 AI 辅助服务商配置的地方，改完都要调一次。
 void RememberConfigWriteTime();
 // 记下 ai_providers.json 当前的修改时间。本进程自己保存注册表后调用，免得把自己的写入当成外部变更重载。
 void RememberProviderStoreWriteTime();

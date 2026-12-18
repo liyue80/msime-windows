@@ -6,9 +6,6 @@ param(
     # Historical or custom layouts remain available through explicit overrides.
     [string]$TsfDirectory = 'windows',
     [string]$ServerDirectory = 'server',
-    [string]$HelpCodeDirectory = 'engine/helpcode',
-    # U 模式的部件拆字反查表（decomposition.txt）随包发布到数据目录的 radical\ 下。
-    [string]$RadicalDirectory = 'engine/radical',
     # Google 解码器的系统词典。仓库里有两份完全相同的副本：这一份是 engine/contracts/assets
     # 的清单声明的来源，server/assets/tables 下那份是跑测试时拷进数据目录的开发副本。打包
     # 取清单声明的那份，免得哪天两份不同步了装出来的和测出来的不是一个东西。
@@ -73,8 +70,6 @@ $serverConfig = Join-Path $RepoRoot (Join-Path $ServerDirectory 'assets\config\c
 $factoryConfig = Join-Path $PSScriptRoot 'default_config\config.default.toml'
 $pinyinTable = Join-Path $RepoRoot (Join-Path $ServerDirectory 'assets\tables\pinyin.txt')
 $pinyinModel = Join-Path $RepoRoot (Join-Path $PinyinModelDirectory 'dict_pinyin.dat')
-$helpcodeSource = Join-Path $RepoRoot (Join-Path $HelpCodeDirectory 'helpcodes')
-$radicalTable = Join-Path $RepoRoot (Join-Path $RadicalDirectory 'decomposition.txt')
 $appIcon = Join-Path $RepoRoot (Join-Path $ServerDirectory 'src\resource\MetasequoiaIME.ico')
 # 输入法语言配置的图标，与 TSF DLL 里的 IDIS_METASEQUOIAIME 是同一个文件。安装器把它放到固定路径，
 # DLL 注册时优先用它，免得图标路径随版本目录变化（见 msime_setup.iss）。
@@ -83,10 +78,6 @@ $profileIconsSource = Join-Path $RepoRoot (Join-Path $TsfDirectory 'image\profil
 $thirdPartyNotices = Join-Path $RepoRoot (Join-Path $NoticesDirectory 'THIRD_PARTY_NOTICES.txt')
 $license = Join-Path $RepoRoot 'LICENSE'
 $dictionaryDb = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\msime.db')
-$dictionaryManifest = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\dictionary-manifest.json')
-$japaneseModel = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\dict_japanese.dat')
-$japaneseModelLicense = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'source\mozc_dictionary_oss\README.txt')
-$englishDb = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\english.db')
 $othersDb = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\others.db')
 $neuralModelKeyboard = Join-Path $RepoRoot (Join-Path $NeuralModelDirectory 'sentence-model.safetensors')
 $neuralModelNotice = Join-Path $RepoRoot (Join-Path $NeuralModelDirectory 'NOTICE.md')
@@ -126,23 +117,7 @@ if (-not $Light) {
     Assert-PathExists -LiteralPath $factoryConfig -Description '出厂配置 default_config\config.default.toml'
     Assert-PathExists -LiteralPath $pinyinTable -Description '完整拼音音节表 pinyin.txt'
     Assert-PathExists -LiteralPath $pinyinModel -Description 'Google 解码器系统词典 dict_pinyin.dat'
-    Assert-PathExists -LiteralPath $helpcodeSource -Description '辅助码目录'
-    Assert-PathExists -LiteralPath $radicalTable -Description 'U 模式部件拆字表 decomposition.txt'
     Assert-PathExists -LiteralPath $dictionaryDb -Description '词库数据库 msime.db'
-    Assert-PathExists -LiteralPath $japaneseModel -Description '日语整句模型 dict_japanese.dat'
-    Assert-PathExists -LiteralPath $japaneseModelLicense -Description 'Mozc 日语词典授权声明'
-    Assert-PathExists -LiteralPath $englishDb -Description '英文词库数据库 english.db'
-    python -c @"
-import sqlite3, sys
-cols = list(sqlite3.connect(sys.argv[1]).execute('PRAGMA table_info(english_words)'))
-names = {row[1] for row in cols}
-pk = [row[1] for row in cols if row[5] > 0]
-if 'weight' not in names or pk != ['word', 'display']:
-    raise SystemExit('english.db schema is stale; rebuild with weight and PRIMARY KEY(word, display)')
-"@ $englishDb
-    if ($LASTEXITCODE -ne 0) {
-        throw "英文词库数据库 schema 检查失败：$englishDb"
-    }
     Assert-PathExists -LiteralPath $othersDb -Description '杂项数据库 others.db'
     Assert-PathExists -LiteralPath $dictionarySourceExporter -Description '词库文本源导出脚本 pack-dictionary-source.py'
     Assert-PathExists -LiteralPath $neuralModelKeyboard -Description '神经整句模型 sentence-model.safetensors'
@@ -155,7 +130,7 @@ $targetTsf = Join-Path $PSScriptRoot 'tsf_dll'
 $targetDictionarySource = Join-Path $PSScriptRoot 'dictionary_source'
 
 if ($Light) {
-    Write-Host '轻量模式：跳过词库、辅助码、拼音表和出厂配置，只刷新 TSF、Server 和设置窗口图片资源。'
+    Write-Host '轻量模式：跳过词库、拼音表和出厂配置，只刷新 TSF、Server 和设置窗口图片资源。'
     New-Item -ItemType Directory -Path $targetAppData -Force | Out-Null
 }
 else {
@@ -169,18 +144,15 @@ else {
     # 与它配对的 user_dict.dat 是 role=user 的可写文件，profiles 为空，故意不进包 ——
     # 引擎首次使用时由 UserDict::reset 在用户数据目录下自行建出来。
     Copy-Item -LiteralPath $pinyinModel -Destination (Join-Path $targetAppData 'dict_pinyin.dat') -Force
-    # msime.db、english.db、others.db、dict_japanese.dat 不进 app_data：SQLite 页和索引几乎压不动，
-    # 导出成文本源后安装包小约 40 MB。安装程序在 ssPostInstall 里调 MetasequoiaImeDictionaryBuild.exe
-    # 把它们还原到数据目录（行数逐表核对，日文模型核对 SHA-256），见 msime_setup.iss 的 BuildDictionaries。
+    # msime.db、others.db 不进 app_data：SQLite 页和索引几乎压不动，导出成文本源后安装包小一截。
+    # 安装程序在 ssPostInstall 里调 MetasequoiaImeDictionaryBuild.exe 把它们还原到数据目录
+    # （行数逐表核对），见 msime_setup.iss 的 BuildDictionaries。
     python $dictionarySourceExporter --out (Split-Path -Parent $dictionaryDb) --target $targetDictionarySource
     if ($LASTEXITCODE -ne 0) {
         throw "导出词库文本源失败（$LASTEXITCODE）"
     }
-    # 清单仍随包：用户词库回放拿其中 msime.db 的摘要当出厂词库的版本标识，不拿它校验文件。
-    if (Test-Path -LiteralPath $dictionaryManifest) {
-        Copy-Item -LiteralPath $dictionaryManifest -Destination (Join-Path $targetAppData 'dictionary-manifest.json') -Force
-    }
-    Copy-Item -LiteralPath $japaneseModelLicense -Destination (Join-Path $targetAppData 'MOZC_DICTIONARY_LICENSE.txt') -Force
+    # 清单由导出脚本按已删除功能表后的数据库生成，随包发布到数据目录。
+    Copy-Item -LiteralPath (Join-Path $targetDictionarySource 'dictionary-manifest.json') -Destination (Join-Path $targetAppData 'dictionary-manifest.json') -Force
     # 神经整句速度档模型落在资源目录根下，文件名由 engine/contracts/assets 清单声明。
     # 缺文件时引擎静默不出神经整句候选（shared_sentence_model 返回 nullptr），不影响其它候选。
     Copy-Item -LiteralPath $neuralModelKeyboard -Destination (Join-Path $targetAppData 'sentence-model.safetensors') -Force
@@ -192,9 +164,6 @@ else {
     # 安装脚本用 onlyifdoesntexist 生成用户 config.toml，升级不会覆盖已有方案/主题。
     Copy-Item -LiteralPath $factoryConfig -Destination $defaultConfigPath -Force
     $defaultConfig = Get-Content -LiteralPath $defaultConfigPath -Raw
-    if ($defaultConfig -notmatch '(?m)^schema\s*=\s*"quanpin"\s*$') {
-        throw '出厂配置的 input.schema 必须是 quanpin。'
-    }
     if ($defaultConfig -notmatch '(?m)^theme_mode\s*=\s*"system"\s*$') {
         throw '出厂配置的 appearance.theme_mode 必须是 system。'
     }
@@ -224,14 +193,6 @@ else {
         }
     }
 
-    $targetHelpcodes = Join-Path $targetAppData 'helpcodes'
-    Reset-Directory -LiteralPath $targetHelpcodes
-    Copy-DirectoryContents -Source $helpcodeSource -Destination $targetHelpcodes
-
-    # U 模式的拆字表落在数据目录的 radical\ 下，路径由 engine/contracts/assets 清单声明。
-    $targetRadical = Join-Path $targetAppData 'radical'
-    Reset-Directory -LiteralPath $targetRadical
-    Copy-Item -LiteralPath $radicalTable -Destination (Join-Path $targetRadical 'decomposition.txt') -Force
 }
 
 # 轻量模式不清空 app_data，旧版本留下的 html\（WebView2 页面）要在这里删掉，免得被打进包里。

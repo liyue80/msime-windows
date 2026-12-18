@@ -27,7 +27,6 @@ $devLocalData = Join-Path $PWD 'build/dev-local'
 $devData = Join-Path $devLocalData 'metasequoiaime'
 New-Item -ItemType Directory -Force $devData | Out-Null
 Copy-Item MetasequoiaImeDict/out/* $devData -Force
-Copy-Item engine/helpcode/helpcodes $devData -Recurse -Force
 Copy-Item server/assets/tables/* $devData -Force
 Copy-Item server/assets/config/config.toml $devData -Force
 $devAssets = Join-Path $devData 'assets'
@@ -45,8 +44,8 @@ and the settings window assets in a separate development directory. Both
 `LOCALAPPDATA` (Windows config/assets) and `METASEQUOIA_IME_DATA_DIR` (Engine data)
 are set for that terminal; setting only the latter would still use installed
 Windows configuration and assets. Close the terminal after development.
-Dictionary source changes belong in Engine's `dictionary/`; use its root `build_profile.py`
-to build data instead of calling internal stages in the archived Dict repository.
+Dictionary source files are produced with `python scripts/pack-dictionary-source.py` from the
+locked dictionary input and installed by the package staging script.
 
 Then, build and run,
 
@@ -69,13 +68,6 @@ an exponential restart delay (up to 30 seconds) to avoid a restart storm.
 
 The developer terminate shortcut stops both processes. The restart shortcut asks the watchdog to start a fresh server
 after the current process exits.
-
-## English prefix candidates
-
-Place `english.db` next to `msime.db` in `%LOCALAPPDATA%\metasequoiaime`. Set
-`general.cn_en_mixed_input = true` in `config.toml` to enable asynchronous English prefix candidates for Quanpin and
-Shuangpin. The master switch `utility.mixed_candidates` must also be on; English, emoji, kaomoji and date/time mixed
-candidates are queried together on the single `MixedCandidates` worker thread (`src/mixed/`).
 
 ## Developer Shortcuts
 

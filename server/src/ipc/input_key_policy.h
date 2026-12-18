@@ -10,13 +10,6 @@
 
 namespace FanyImeIpc
 {
-inline std::size_t ResolveCompositionCaret(std::size_t caret, const std::string &display_raw,
-                                           const std::string &engine_raw, bool temporary_japanese)
-{
-    return !temporary_japanese && display_raw != engine_raw && caret == 0 && !engine_raw.empty() ? engine_raw.size()
-                                                                                                 : caret;
-}
-
 inline constexpr uint32_t kVirtualKeyShift = 0x10;
 inline constexpr uint32_t kVirtualKeyEscape = 0x1B;
 inline constexpr uint32_t kVirtualKeyBackspace = 0x08;
@@ -30,25 +23,11 @@ inline constexpr uint32_t kModifierShift = 0b00000001u;
 inline constexpr uint32_t kModifierControl = 0b00000010u;
 inline constexpr uint32_t kModifierAlt = 0b00000100u;
 inline constexpr uint32_t kModifierUiLess = 0x80000000u;
-inline constexpr uint32_t kEnglishModeToggleModifiers = kModifierShift | kModifierControl;
 inline constexpr uint32_t kKeyModifierMask = kModifierShift | kModifierControl | kModifierAlt;
-
-constexpr bool IsEnglishModeToggleKey(uint32_t keycode, uint32_t modifiers_down)
-{
-    return keycode == static_cast<uint32_t>('E') && (modifiers_down & kKeyModifierMask) == kEnglishModeToggleModifiers;
-}
 
 constexpr bool IsPinyinCommitKey(uint32_t keycode, uint32_t modifiers_down)
 {
     return keycode == 0x0D && (modifiers_down & kKeyModifierMask) == kModifierShift;
-}
-
-inline std::string EnteredPinyinText(const std::string &raw, std::string quanpin, bool convert_shuangpin)
-{
-    if (!convert_shuangpin || quanpin.empty())
-        return raw;
-    quanpin.erase(std::remove(quanpin.begin(), quanpin.end(), '\''), quanpin.end());
-    return quanpin;
 }
 
 // Shift+- and Shift+= insert the ASCII underscore and plus instead of changing
@@ -64,9 +43,9 @@ constexpr bool IsShiftedPagingSymbolKey(uint32_t keycode, uint32_t character, ui
 
 // Return -1 / +1 for the first / last Han character, or zero for an ordinary key.
 constexpr int WordToCharacterDirection(uint32_t keycode, uint32_t character, uint32_t modifiers, bool enabled,
-                                       bool minus_equal, bool japanese_long_vowel = false)
+                                       bool minus_equal)
 {
-    if (!enabled || japanese_long_vowel || (modifiers & kKeyModifierMask) != 0)
+    if (!enabled || (modifiers & kKeyModifierMask) != 0)
         return 0;
     if (minus_equal)
         return keycode == 0xBD && character == '-' ? -1 : keycode == 0xBB && character == '=' ? 1 : 0;
@@ -99,62 +78,6 @@ constexpr bool IsBackendIndependentCompositionResetKey(uint32_t keycode)
 constexpr bool ShouldResetCompositionForImeMode(bool chinese_mode)
 {
     return !chinese_mode;
-}
-
-// A complete four-letter wubi code the table answered with exactly one candidate is committed as
-// soon as the fourth letter lands, so the user never has to press space. The switch defaults on
-// (industry wubi IMEs default this on), so leaving it alone keeps that behavior; turning it off is
-// the only exit a user who keeps hitting the wrong commit has. On top of the switch, the wubi
-// engine's own report that the code is complete, table-answered and unique is the only other gate.
-// A word being created keeps the composition open: the raw belongs to the prefix the user is still
-// assembling, and committing it would end that word early.
-constexpr bool ShouldAutoCommitCompleteWubiCode(bool auto_commit_enabled, bool unique_four_code,
-                                                bool creating_word_active)
-{
-    return auto_commit_enabled && unique_four_code && !creating_word_active;
-}
-
-// The user is typing past a complete four-letter wubi code (a letter key with the caret at the end
-// of a four-letter table-answered code). The first candidate is committed and the key that was just
-// typed starts the next composition instead of being dropped. Committing the first candidate matches
-// the user, who is already typing the next word and is not looking at the candidate window. Its own
-// switch defaults on and is independent of the auto-commit switch above. Turning it off only has
-// somewhere to put the letter when mixed input is on: the composition then grows into a mixed
-// spelling. With mixed input off the engine clips the code back to four letters, which drops the
-// key on the Server while a raw-preedit client already shows it, so the switch yields to the top
-// commit there: an extra key never loses input, whatever the setting says.
-constexpr bool ShouldCommitCompleteWubiCodeOnNextKey(bool top_commit_enabled, bool mixed_pinyin_enabled,
-                                                     bool four_code_is_complete, bool key_is_letter, bool caret_at_end,
-                                                     bool creating_word_active)
-{
-    return (top_commit_enabled || !mixed_pinyin_enabled) && four_code_is_complete && key_is_letter && caret_at_end &&
-           !creating_word_active;
-}
-
-// Enter commits the raw composition instead of choosing a special-mode
-// candidate. Therefore a Shift+letter wake key must not by itself prevent an
-// otherwise non-pinyin English word (for example "Metasequoia") from being
-// learned. The database layer still validates the final string.
-constexpr bool ShouldLearnEnteredEnglishWord(bool dedicated_english_mode, bool shift_letter_special_mode,
-                                             bool chinese_scheme, bool all_complete_pinyin)
-{
-    return dedicated_english_mode || shift_letter_special_mode || (chinese_scheme && !all_complete_pinyin);
-}
-
-constexpr bool InputSessionMatchesConfig(bool configured_scheme_matches, bool temporary_r_mode_active,
-                                         bool session_is_japanese)
-{
-    return configured_scheme_matches || (temporary_r_mode_active && session_is_japanese);
-}
-
-// is_date_time_input_key：Shift+T 指定日期时间里进输入串的数字、/ 和 :。TSF 把它们当输入键，pinyin 预编辑
-// 样式和 UILess 下同样要等这一帧。
-constexpr bool ShouldSendCompositionReply(bool is_alpha_key, bool is_manual_pinyin_separator,
-                                          bool is_microsoft_shuangpin_ing_key, bool is_japanese_long_vowel,
-                                          bool is_date_time_input_key = false)
-{
-    return is_alpha_key || is_manual_pinyin_separator || is_microsoft_shuangpin_ing_key || is_japanese_long_vowel ||
-           is_date_time_input_key;
 }
 
 // Backspace inside a live creating-word state retracts the newest selection
@@ -244,38 +167,29 @@ constexpr bool HasEscapeCreatingWordShape(uint32_t keycode, bool creating_word_a
            HasRetreatBackspaceShape(creating_word_active, ui_less, client_supports_restore);
 }
 
-// Rime's ClearNonConfirmedComposition: with the option on, Esc drops only the
-// unselected spelling and keeps the selected word on screen alone. With no
-// spelling left (the word is already alone) the next Esc cancels everything.
-// R mode is excluded: its temporary Japanese session is only restored by a
-// full reset.
-constexpr bool ShouldEscapeKeepSelectedWord(bool option_enabled, std::size_t raw_length, bool r_mode_active)
-{
-    return option_enabled && raw_length > 0 && !r_mode_active;
-}
-
 // Ctrl+Backspace inside a composition deletes one segmentation unit instead of
 // one character. Only the bare Ctrl chord is the IME's: Shift, Alt and the
 // Windows keys keep their host meaning (PRD R1).
+constexpr bool ShouldEscapeKeepSelectedWord(bool option_enabled, std::size_t raw_length)
+{
+    return option_enabled && raw_length > 0;
+}
+
+constexpr bool ShouldSendCompositionReply(bool is_alpha_key, bool is_manual_pinyin_separator)
+{
+    return is_alpha_key || is_manual_pinyin_separator;
+}
+
 constexpr bool IsSegmentBackspaceKey(uint32_t keycode, uint32_t modifiers_down)
 {
     return keycode == kVirtualKeyBackspace && (modifiers_down & kKeyModifierMask) == kModifierControl;
 }
 
-// 光标驱动的组词重算（PRD R2/R10）：与 Ctrl+Backspace / Ctrl+方向的门控同一谓词族。
-// 只有协商过 CompositionRestore 的非 UILess 客户端才把光标喂给会话做前缀重解；
-// 未协商（旧 DLL 组合）、UILess 宿主、专用英文与特殊模式组合一律维持整串转换，
-// 光标只是显示层插入点（现状）。
-constexpr bool ShouldResegmentCompositionByCaret(bool client_supports_restore, bool ui_less, bool english_input_mode,
-                                                 bool special_mode_composition_active) noexcept
+constexpr bool ShouldResegmentCompositionByCaret(bool client_supports_restore, bool ui_less) noexcept
 {
-    return client_supports_restore && !ui_less && !english_input_mode && !special_mode_composition_active;
+    return client_supports_restore && !ui_less;
 }
 
-// R4：光标量化后的前缀为空（raw 非空而前缀终点为 0）。引擎只在 caret == 0 时给出 0：
-// 光标落在首单元内部会向上取整到首单元末尾，不算空前缀。此时候选必须为空、候选窗隐藏，
-// 不得回退成「整串 raw 假候选」。caret 未设置（整串解码）时 prefix_end == raw_length，
-// 恒为 false；raw 为空的组合同样恒为 false。
 constexpr bool IsCaretPrefixEmpty(std::size_t prefix_end, std::size_t raw_length) noexcept
 {
     return prefix_end == 0 && raw_length > 0;

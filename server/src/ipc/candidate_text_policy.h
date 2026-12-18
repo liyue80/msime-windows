@@ -91,42 +91,11 @@ inline std::wstring HighlightedCandidateText(const std::vector<std::wstring> &pa
 }
 
 /**
- * 输入串是不是 U 模式（部件拆字）组合：Shift+U 的唤醒标记仍在，且输入串以大写 U 开头。
- * 只看这两样，U 之后混进撇号、大写字母的串也算，只是查不出候选。
- */
-inline bool IsRadicalComposition(bool radical_mode_triggered, std::string_view raw)
-{
-    return radical_mode_triggered && !raw.empty() && raw.front() == 'U';
-}
-
-/**
- * 当前候选列表是不是 U 模式的拆字结果：U 模式组合中，且候选框没有被译文页占着。
- * 译文页上列的是译义，不算拆字结果。
- */
-inline bool IsRadicalCandidateList(bool radical_mode_triggered, bool translation_page_active, std::string_view raw)
-{
-    return !translation_page_active && IsRadicalComposition(radical_mode_triggered, raw);
-}
-
-/**
  * 候选文字显示与上屏前要不要做简转繁。
- * 日语方案的候选是假名与日文汉字，原样输出；U 模式拆字结果（见 IsRadicalCandidateList）是字表里
- * 确定的字形，同样原样输出，否则「干」「台」这类简繁同形字会被换成用户没有选的字。
  */
-inline bool ShouldConvertCandidateTextToTraditional(bool traditional_character_set, bool japanese_scheme,
-                                                    bool radical_candidate_list)
+inline bool ShouldConvertCandidateTextToTraditional(bool traditional_character_set)
 {
-    return traditional_character_set && !japanese_scheme && !radical_candidate_list;
-}
-
-/**
- * 当前候选列表的内容会不会随简繁字形变：英文状态（english_input_mode）、日语方案、U 模式拆字列表下不变，
- * 切换字形后不必换写法。
- */
-inline bool CandidateListFollowsCharacterSet(bool japanese_scheme, bool radical_candidate_list, bool english_input_mode)
-{
-    return !english_input_mode && ShouldConvertCandidateTextToTraditional(/*traditional_character_set=*/true,
-                                                                          japanese_scheme, radical_candidate_list);
+    return traditional_character_set;
 }
 
 /**
@@ -163,15 +132,13 @@ std::string ChosenTextForOutput(const ChosenText &chosen, FirstSpellingOf &&firs
 }
 
 /**
- * 造词前缀接上本次选中的候选后要上屏的文字。拆字结果原样接在前缀的输出文字后面；
- * 前缀与候选都是第一写法时取两者简体拼接的整串第一写法；否则取屏幕上显示的拼接。
+ * 造词前缀接上本次选中的候选后要上屏的文字。前缀与候选都是第一写法时取两者简体拼接的
+ * 整串第一写法；否则取屏幕上显示的拼接。
  */
 template <typename FirstSpellingOf>
 std::string CommitTextAfterCreatingWordPrefix(const ChosenText &prefix, const ChosenText &candidate,
-                                              bool radical_candidate_list, FirstSpellingOf &&first_spelling_of)
+                                              FirstSpellingOf &&first_spelling_of)
 {
-    if (radical_candidate_list)
-        return ChosenTextForOutput(prefix, first_spelling_of) + candidate.word;
     if (prefix.first_spellings && candidate.first_spellings)
         return first_spelling_of(prefix.word + candidate.word);
     return prefix.output_text + candidate.output_text;

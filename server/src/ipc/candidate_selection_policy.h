@@ -107,7 +107,4 @@ inline EarlyReturnPhrase EarlyReturnPhraseToStore(const std::string &prefix_cano
     return {std::move(pinyin), prefix.word + candidate.word};
 }
 
-// 异步候选的槽位按普通候选数，快捷短语不占槽位，同一底词的繁体写法（variant_rank > 0 的项）
-// 也不另占槽位：越过 count 个普通候选后，先越过最后那个候选剩下的写法，再越过紧跟着的整组
-// 快捷短语，所以同一位置上快捷短语排在异步候选前面，写法组与快捷短语组都不会被拆开。
 } // namespace FanyImeIpc

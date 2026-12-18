@@ -457,7 +457,6 @@ std::shared_ptr<Label> Description(std::wstring text, float marginTop = 4.0f)
     return label;
 }
 
-// `.helpcode-custom-button`: transparent, muted 12px text, 30px tall, 6px radius.
 class GhostButton : public msimeui::Visual
 {
   public:
@@ -928,8 +927,6 @@ VisualPtr FrequencyRow(VisualPtr left, VisualPtr control)
     return Padded(std::make_shared<SettingRow>(std::move(left), std::move(control)), {0.0f, 10.0f, 0.0f, 10.0f});
 }
 
-// `.translation-language-row { padding: 14px 0; gap: 16px }`
-
 // The expandable header (`.toggle-section-header`) with its master switch, and the details.
 struct ToggleSection
 {
@@ -990,8 +987,7 @@ VisualPtr BuildInputPage(PageContext &context)
     PageBuilder page(L"输入");
 
     // ---- 候选词调频 ----
-    // 每个输入方案一块，跟在该方案自己的分区后面、只在选中它时显示。全拼与双拼查的是同一份拼音词库，
-    // 共用拼音的调频方式（frequency_adjustment.mode）；五笔用自己的（wubi_mode，默认关闭）。触发频次
+    // 调频方式与触发频次
     // 与线性调频步长三个方案共用，同一个配置项在三块里各有一个控件，改一处另外两处跟着变。
     // 触发频次只在调频开着时有用，线性调频步长只在线性调频下有用：两行随这一块自己的调频方式显隐，
     // 连同各自上面的分隔线一起收起。
@@ -1077,7 +1073,7 @@ VisualPtr BuildInputPage(PageContext &context)
         s->fuzzyRules = {std::make_shared<Dimmable>(initialList), std::make_shared<Dimmable>(finalList)};
         s->fuzzyHint = std::make_shared<Hideable>(DisabledHint(), false);
         auto details = Col({Description(L"开启后两个读音互相匹配，如输入 zhang 也可命中 zang "
-                                        L"开头的词；全拼与双拼均生效。每页首个模糊音候选只在读音不同的字后显示正确拼写",
+                                        L"开头的词。每页首个模糊音候选只在读音不同的字后显示正确拼写",
                                         0.0f),
                             Padded(MakeSubTitle(L"声母"), {0.0f, 2.0f, 0.0f, 2.0f}), s->fuzzyRules[0],
                             Padded(MakeSubTitle(L"韵母"), {0.0f, 2.0f, 0.0f, 2.0f}), s->fuzzyRules[1], s->fuzzyHint});
@@ -1109,10 +1105,6 @@ VisualPtr BuildInputPage(PageContext &context)
     page.AddSection(MakeRow(L"Esc 保留已选词",
                             L"造词时按 Esc 只清除还没选的拼音、保留已选的词，再按一次 Esc 整体取消（小狼毫风格）",
                             Toggle(context, "input.escape_keeps_selected_word")));
-    page.AddSection(MakeRow(L"回车上屏英文时入库",
-                            L"按回车上屏输入的英文时，把这个单词写入英文词库，之后可作为候选出现",
-                            Toggle(context, "input.enter_learns_english_word")));
-    // 英文候选模式的补空格、音标与释义在「翻译与英文候选」页。
 
     // ---- 固定标点 ----
     {
@@ -1302,8 +1294,8 @@ void AddSentenceSection(PageBuilder &page, PageContext &context)
              // 默认还开着，所以必须留一个能点得到的地方。
              FrequencyRow(
                  SubBlock(L"云候选",
-                          L"联网，把当前的全拼（双拼会先还原成全拼，日文输入时是罗马字）发送到 Google 的 inputtools "
-                          L"服务换取一个候选。对方会收到拼音、你的 IP 地址和请求元数据，不会收到已上屏的文字、"
+                          L"联网，把当前的全拼发送到 Google 的 inputtools 服务换取一个候选。"
+                          L"对方会收到拼音、你的 IP 地址和请求元数据，不会收到已上屏的文字、"
                           L"词库或设置。默认开启，无需账号；需要走代理时在「高级」页设置。"),
                  Toggle(context, "general.cloud_candidates"))});
         content->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});

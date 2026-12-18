@@ -52,9 +52,6 @@ hover = "#353535"
 show_selected_bar = true
 page_arrow_divider = "#3D3D3D"
 # 单词 Notion Pink，与粉色选中条同一色相；词性 Notion Purple。
-translation = "#E255A1"
-translation_pos = "#9A6DD780"
-translation_separator = "#E255A173"
 
 [candidate.dark.menu]
 background = "#2C2C2C"
@@ -72,9 +69,6 @@ selected = "#EAEAEA"
 hover = "#F0F0F0"
 show_selected_bar = true
 page_arrow_divider = "#E0E0E0"
-translation = "#AD1A72"
-translation_pos = "#6940A580"
-translation_separator = "#AD1A7273"
 
 [candidate.light.menu]
 background = "#F9F9F9"

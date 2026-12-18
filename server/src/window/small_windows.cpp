@@ -7,7 +7,6 @@
 #include "window/candidate_presenter.h"
 #include "window/floating_toolbar_presenter.h"
 #include "window/ime_windows.h"
-#include "window/tray_menu_presenter.h"
 
 namespace
 {
@@ -16,22 +15,19 @@ bool smallWindowTopmostApplied = false;
 // Guards against scheduling the staggered pin more than once.
 bool smallWindowTopmostScheduled = false;
 
-// The three small-window hosts enter the topmost band one at a time, on their
+// The two small-window hosts enter the topmost band one at a time, on their
 // own timers, rather than together, so no two hosts change bands in the same
-// frame. The tray menu goes last because later HWND_TOPMOST wins within the
-// band, which is the order an open menu needs. Steps must stay listed in firing
-// order: the timer id is the enum value, and the delays are indexed by it.
+// frame. Steps must stay listed in firing order: the timer id is the enum value,
+// and the delays are indexed by it.
 enum class SmallWindowTopmostStep
 {
     Candidate,
     FloatingToolbar,
-    TrayMenu,
 };
 constexpr UINT_PTR kTopmostStepTimerIdBase = 9100;
-constexpr UINT kTopmostStepCount = 3;
+constexpr UINT kTopmostStepCount = 2;
 constexpr UINT kCandidateTopmostDelayMs = 1000;
 constexpr UINT kFloatingToolbarTopmostDelayMs = 1200;
-constexpr UINT kTrayMenuTopmostDelayMs = 1400;
 HWND smallWindowTopmostTimerHost = nullptr;
 // Counted down rather than finalizing in whichever case happens to be last, so
 // reordering the steps cannot silently leave the gate open or strand a timer.
@@ -41,8 +37,7 @@ uint64_t candidateSkinReloadRevision = 0;
 
 bool AreSmallWindowPresentersBound()
 {
-    return CandidatePresenter::Instance().IsBound() && TrayMenuPresenter::Instance().IsBound() &&
-           FloatingToolbarPresenter::Instance().IsBound();
+    return CandidatePresenter::Instance().IsBound() && FloatingToolbarPresenter::Instance().IsBound();
 }
 
 void PinHostTopmost(HWND hwnd)
@@ -57,9 +52,8 @@ void PinHostTopmost(HWND hwnd)
 
 void ApplySmallWindowTopmostStep(SmallWindowTopmostStep step)
 {
-    FTB_DIAG_LOGF(L"topmost step {} applying", step == SmallWindowTopmostStep::Candidate         ? L"candidate"
-                                               : step == SmallWindowTopmostStep::FloatingToolbar ? L"floating-toolbar"
-                                                                                                 : L"tray-menu");
+    FTB_DIAG_LOGF(L"topmost step {} applying",
+                  step == SmallWindowTopmostStep::Candidate ? L"candidate" : L"floating-toolbar");
     switch (step)
     {
     case SmallWindowTopmostStep::Candidate:
@@ -75,20 +69,6 @@ void ApplySmallWindowTopmostStep(SmallWindowTopmostStep step)
         if (FloatingToolbarPresenter::Instance().IsBound())
         {
             FloatingToolbarPresenter::Instance().Present();
-        }
-        // The menu step lands a moment later and would fix the order anyway;
-        // raising now keeps an already-open menu from being covered in between.
-        if (IsTrayMenuOpenToUser())
-        {
-            RaiseTrayMenuAboveSmallWindows(L"after-staggered-topmost");
-        }
-        break;
-
-    case SmallWindowTopmostStep::TrayMenu:
-        PinHostTopmost(::global_hwnd_menu);
-        if (TrayMenuPresenter::Instance().IsBound() && TrayMenuPresenter::Instance().IsOpenToUser())
-        {
-            TrayMenuPresenter::Instance().Present();
         }
         break;
     }
@@ -116,8 +96,7 @@ bool ScheduleStaggeredTopmost()
     {
         return false;
     }
-    const UINT delays[kTopmostStepCount] = {kCandidateTopmostDelayMs, kFloatingToolbarTopmostDelayMs,
-                                            kTrayMenuTopmostDelayMs};
+    const UINT delays[kTopmostStepCount] = {kCandidateTopmostDelayMs, kFloatingToolbarTopmostDelayMs};
     UINT scheduled = 0;
     for (UINT_PTR step = 0; step < kTopmostStepCount; ++step)
     {
@@ -152,16 +131,14 @@ void TryApplyPendingLazyTopmost(const wchar_t *reason)
     smallWindowTopmostScheduled = true;
     if (ScheduleStaggeredTopmost())
     {
-        FTB_DIAG_LOGF(L"topmost staggered from reason={}: candidate +{}ms, floating-toolbar +{}ms, "
-                      L"tray-menu +{}ms",
-                      reason, kCandidateTopmostDelayMs, kFloatingToolbarTopmostDelayMs, kTrayMenuTopmostDelayMs);
+        FTB_DIAG_LOGF(L"topmost staggered from reason={}: candidate +{}ms, floating-toolbar +{}ms", reason,
+                      kCandidateTopmostDelayMs, kFloatingToolbarTopmostDelayMs);
         return;
     }
     FTB_DIAG_LOGF(L"topmost timers unavailable for reason={}, pinning inline", reason);
     smallWindowTopmostStepsPending = kTopmostStepCount;
     ApplySmallWindowTopmostStep(SmallWindowTopmostStep::Candidate);
     ApplySmallWindowTopmostStep(SmallWindowTopmostStep::FloatingToolbar);
-    ApplySmallWindowTopmostStep(SmallWindowTopmostStep::TrayMenu);
 }
 
 //
@@ -220,27 +197,6 @@ bool EnsureSmallWindowsTopmost(const wchar_t *reason)
 bool AreSmallWindowsTopmostApplied()
 {
     return smallWindowTopmostApplied;
-}
-
-void RaiseTrayMenuAboveSmallWindows(const wchar_t * /*reason*/)
-{
-    if (!::global_hwnd_menu || !TrayMenuPresenter::Instance().IsBound())
-    {
-        return;
-    }
-    // A second HWND_TOPMOST is what actually lifts the menu within the topmost
-    // band; HWND_TOP alone is unreliable with WS_EX_NOACTIVATE layered hosts.
-    constexpr UINT flag = SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE;
-    SetWindowPos(::global_hwnd_menu, HWND_TOPMOST, 0, 0, 0, 0, flag);
-    if (TrayMenuPresenter::Instance().IsOpenToUser())
-    {
-        TrayMenuPresenter::Instance().Present();
-    }
-}
-
-bool IsTrayMenuOpenToUser()
-{
-    return TrayMenuPresenter::Instance().IsBound() && TrayMenuPresenter::Instance().IsOpenToUser();
 }
 
 void ApplyConfiguredUiThemes()
@@ -348,20 +304,4 @@ void ApplyConfiguredFloatingToolbarItems()
 {
     RenderFloatingToolbarState();
     ApplyConfiguredFloatingToolbarSize();
-}
-
-void SyncMenuFloatingToolbarToggle()
-{
-    if (!TrayMenuPresenter::Instance().IsBound())
-    {
-        return;
-    }
-    if (TrayMenuPresenter::Instance().IsOpenToUser())
-    {
-        TrayMenuPresenter::Instance().ShowFromLangBar();
-    }
-    else
-    {
-        TrayMenuPresenter::Instance().ApplyTheme();
-    }
 }

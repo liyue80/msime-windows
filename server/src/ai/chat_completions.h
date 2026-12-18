@@ -4,14 +4,14 @@
 #include <optional>
 #include <string>
 
-// AI 联想与 AI 候选词翻译共用的 OpenAI 兼容 Chat Completions 传输层。
+// AI 联想使用的 OpenAI 兼容 Chat Completions 传输层。
 namespace ChatCompletions
 {
 constexpr long kConnectTimeoutMs = 2500;
 // 非思考模式的整体超时。推理类模型（默认开思考的 Qwen3 等）几秒内答不完，5 秒会让请求整批落空。
 constexpr long kDefaultTimeoutMs = 8000;
 
-// 一次请求失败的原因。原来所有失败都折成 nullopt，用户只能看到「服务未返回有效译文」，
+// 一次请求失败的原因。
 // 分不清是连不上本机服务、地址写错、被服务端拒绝还是答得太慢。
 enum class Failure
 {

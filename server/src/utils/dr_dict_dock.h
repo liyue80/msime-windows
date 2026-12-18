@@ -4,7 +4,7 @@
 
 #include <string>
 
-// 英文候选模式里让 DR Dict 的查词弹窗停靠在候选窗旁边，显示高亮候选的音标与释义（协议见
+// 高亮候选为纯 ASCII 英文词时，让 DR Dict 的查词弹窗停靠在候选窗旁边，显示音标与释义（协议见
 // dr_dict_dock_policy.h）。请求在自己的线程上发：DR Dict 正忙时不会卡住候选窗。只发最新的状态，
 // 和上次发出的一样就不发。DR Dict 没在运行时什么都不做，也不去启动它。
 namespace DrDictDock

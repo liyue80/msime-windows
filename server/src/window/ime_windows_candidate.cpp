@@ -706,7 +706,6 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 if (previous_floating_toolbar != GetConfiguredFloatingToolbarEnabled())
                 {
                     RestartFloatingToolbarAutoHide(L"config-sync");
-                    SyncMenuFloatingToolbarToggle();
                 }
                 else if (previous_floating_toolbar_auto_hide != GetConfiguredFloatingToolbarAutoHide() ||
                          previous_floating_toolbar_auto_hide_delay != GetConfiguredFloatingToolbarAutoHideDelay())

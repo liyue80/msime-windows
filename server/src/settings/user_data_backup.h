@@ -36,8 +36,8 @@ struct Hooks
     // including after a failed stop, and never after a pre-stop validation
     // failure.
     std::function<bool(std::string &message)> start_server;
-    // Runs SettingsDictionary's export request for "quanpin" / "wubi" /
-    // "english" / "quick". content is the original export text.
+    // Runs SettingsDictionary's export request for "quanpin" / "latin".
+    // content is the original export text.
     std::function<bool(const std::string &dictionary, std::string &content, std::string &message)> export_dictionary;
     // Runs SettingsDictionary's import request for one dictionary file.
     std::function<bool(const std::string &dictionary, const std::string &content, std::string &message)>
@@ -84,7 +84,7 @@ struct MergeImportReport
 {
     bool config_merged = false;
     bool dictionary_merged = false;
-    // 日志合并成功但没回放（msime.db 或 english.db 不在）。此时墓碑与远端权重
+    // 日志合并成功但没回放（msime.db 不在）。此时墓碑与远端权重
     // 要等下次安装回放才生效，界面该说清楚，不能只报"导入成功"。
     bool replay_skipped = false;
     int dictionary_taken_from_remote = 0;

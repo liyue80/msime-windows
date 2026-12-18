@@ -1,5 +1,4 @@
-// 异步候选结果回到任务线程后的合并：云联想、AI 联想、神经重排、专用英文、译文，以及混输
-// （英文、emoji、颜文字、日期时间）。
+// 异步候选结果回到任务线程后的合并：云联想、AI 联想和神经重排。
 #include "ipc/event_listener_internal.h"
 #include <Windows.h>
 #include <string>
@@ -33,8 +32,6 @@ uint64_t g_jev_generation = 0;
 // 上限，超出的批次只让引擎缓存变新，下一键自然读到；组合边界（提交/隐藏）要重置，避免同一串重新输入
 // 时继承上一段用掉的额度。
 FanyImeIpc::RescoreRequeryBudget g_rescore_requery_budget;
-// ui.items 里的混输行属于哪次输入。不合进来的重建会把这些行一并丢掉，所以行在、且这里等于当前输入，
-// 就说明它们是为当前输入查出来的。
 } // namespace
 
 namespace event_listener_detail
@@ -80,7 +77,6 @@ void ApplyCloudCandidate(const std::string &candidate, const std::string &pinyin
     if (!GetConfiguredCloudCandidatesEnabled())
         return;
     // A callback can become stale after enqueueing, while earlier key tasks run.
-    // 译文页占用着同一份 items，异步候选必须等它退出再合并，否则会把译文冲掉。
     if (FindCloudRequestOrigin(pinyin, generation).client_id == 0 || !g_inputSession || !CanMergeAsyncCandidates())
         return;
 
@@ -183,7 +179,7 @@ void ApplyRescoredOrder()
 {
     if (!g_inputSession || !CanMergeAsyncCandidates())
         return;
-    // 造词界面和译文页各自占着 items，重排不该去动它们。
+    // 造词界面占着 items，重排不该去动它。
     if (GlobalIme::composition.creating_word.active)
         return;
     if (Global::candidate_ui.items.empty())
@@ -275,51 +271,4 @@ void ApplyAiCandidate(const std::string &candidate, const std::string &identity,
     PushUiLessCandidatesToOwner();
 }
 
-// 专用英文（英文状态、Shift+Y）的整页英文候选。中文里混进来的英文走 ApplyMixedCandidates。
-namespace
-{
-} // namespace
-
-namespace
-{
-// 去掉列表里同来源的旧候选和与已有候选同文本的新候选，返回剩下的新候选。
-std::vector<WordItem> ReplaceSourceAndDeduplicate(std::vector<WordItem> &items, CandidateSource source,
-                                                  std::vector<WordItem> candidates)
-{
-    items.erase(
-        std::remove_if(items.begin(), items.end(), [source](const WordItem &item) { return item.source == source; }),
-        items.end());
-    std::vector<WordItem> unique_candidates;
-    for (auto &candidate : candidates)
-    {
-        const bool duplicate = std::any_of(items.begin(), items.end(),
-                                           [&](const WordItem &item) { return item.word == candidate.word; }) ||
-                               std::any_of(unique_candidates.begin(), unique_candidates.end(),
-                                           [&](const WordItem &item) { return item.word == candidate.word; });
-        if (!duplicate)
-            unique_candidates.push_back(std::move(candidate));
-    }
-    return unique_candidates;
-}
-
-// Merge query results; NormalizeMixedCandidateOrder determines their final positions.
-void AppendCandidates(std::vector<WordItem> &items, std::vector<WordItem> candidates)
-{
-    items.insert(items.end(), std::make_move_iterator(candidates.begin()), std::make_move_iterator(candidates.end()));
-}
-
-// 首个插到 insert_index（最终位置由 NormalizeMixedCandidateOrder 按来源统一摆），其余追加到末尾。
-void InsertFirstAndAppendRest(std::vector<WordItem> &items, std::vector<WordItem> candidates, size_t insert_index)
-{
-    if (candidates.empty())
-        return;
-    insert_index = (std::min)(insert_index, items.size());
-    items.insert(items.begin() + static_cast<std::ptrdiff_t>(insert_index), std::move(candidates.front()));
-    for (size_t index = 1; index < candidates.size(); ++index)
-        items.push_back(std::move(candidates[index]));
-}
-} // namespace
-
-// 混输线程（MixedCandidates）查完一次输入后，把英文、emoji、颜文字、符号、日期时间一并合进当前候选，
-// 只刷新一次候选窗。各来源的开关在这里再核一遍：请求发出后用户可能刚在设置页关掉了它。
 } // namespace FanyNamedPipe

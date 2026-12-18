@@ -590,30 +590,11 @@ class ListView : public Visual
 class CandidateList : public Visual
 {
   public:
-    // Role of a run inside the translation text. Secondary runs (e.g. a
-    // leading tag) and delimiters take their own colors from Appearance.
-    enum class TextRunRole
-    {
-        Secondary,
-        Delimiter,
-    };
-
-    // Run in UTF-16 code units of Item::translation.
-    struct TextRun
-    {
-        UINT32 start = 0;
-        UINT32 length = 0;
-        TextRunRole role = TextRunRole::Secondary;
-    };
-
     struct Item
     {
         std::wstring label;
         std::wstring text;
         std::wstring annotation;
-        std::wstring translation;
-        // Runs not listed here use the translation color.
-        std::vector<TextRun> translationRuns;
     };
 
     enum class Orientation
@@ -660,14 +641,14 @@ class CandidateList : public Visual
         bool fitContent = false;
         // Vertical only: every row is exactly UniformRowHeight() tall, decided
         // by the fonts rather than by each item's text, so an emoji or a
-        // fallback glyph cannot make one row a few DIPs taller. Annotation and
-        // translation stay on the row's single line and are clipped there.
+        // fallback glyph cannot make one row a few DIPs taller. Annotation stays
+        // on the row's single line and is clipped there.
         bool uniformRowHeight = false;
         float contentPadLeft = 5.0f;
         float contentPadRight = 5.0f;
         // Part of itemHeight that is the row's bottom padding. Lines stacked
-        // under the first one (wrapped annotation, horizontal translation)
-        // start above it, and the padding is restored below the last line.
+        // under the first one (wrapped annotation) start above it, and the
+        // padding is restored below the last line.
         float contentPadBottom = 0.0f;
         float textPadLeft = 0.0f;
         float labelGap = 1.5f;
@@ -683,28 +664,14 @@ class CandidateList : public Visual
         // the normal textColor/labelColor; skins that fill the selected row
         // with an opaque accent set these to the contrasting color (e.g. white
         // on the WeChat green first row). rowTextSelected also drives the
-        // annotation (辅助码) and translation on that row, matching the CSS
-        // where both inherit the color of `.first .text`.
+        // annotation on that row, matching the CSS where it inherits the color
+        // of `.first .text`.
         D2D1_COLOR_F rowTextSelected = D2D1::ColorF(0, 0.0f);
         D2D1_COLOR_F rowLabelSelected = D2D1::ColorF(0, 0.0f);
         D2D1_COLOR_F selectedBarColor = D2D1::ColorF(0x6B69D6);
         D2D1_COLOR_F labelColor = D2D1::ColorF(0xE9E8E8, 0.616f);
         D2D1_COLOR_F textColor = D2D1::ColorF(0xE9E8E8);
         D2D1_COLOR_F annotationColor = D2D1::ColorF(0xE9E8E8);
-        // Alpha 0 derives the translation color from the annotation color
-        // (including the selected-row override) at 62% opacity, like the
-        // CSS default. Otherwise it is drawn as-is on every row.
-        D2D1_COLOR_F translationColor = D2D1::ColorF(0, 0.0f);
-        // Translation color for the selected (and pressed) row. Alpha 0
-        // falls back to translationColor, then to the derived color above.
-        D2D1_COLOR_F rowTranslationSelected = D2D1::ColorF(0, 0.0f);
-        // Colors of the Secondary / Delimiter translation runs. Alpha 0 uses
-        // the translation color of that row. The *Selected variants apply to
-        // the selected (and pressed) row and fall back to the normal ones.
-        D2D1_COLOR_F translationSecondaryColor = D2D1::ColorF(0, 0.0f);
-        D2D1_COLOR_F translationDelimiterColor = D2D1::ColorF(0, 0.0f);
-        D2D1_COLOR_F rowTranslationSecondarySelected = D2D1::ColorF(0, 0.0f);
-        D2D1_COLOR_F rowTranslationDelimiterSelected = D2D1::ColorF(0, 0.0f);
     };
 
     using SelectionChangedHandler = std::function<void(size_t selectedIndex)>;
@@ -762,7 +729,6 @@ class CandidateList : public Visual
         RectF label;
         RectF text;
         RectF annotation;
-        RectF translation;
     };
 
     float MeasureTextHeight(const std::wstring &text, float fontSize, float width) const;

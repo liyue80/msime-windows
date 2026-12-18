@@ -481,9 +481,6 @@ bool WaitForWorkerPipeReady(HANDLE hPipeHandle)
 bool WaitForProtocolReady(uint64_t requestId)
 {
     negotiatedServerCapabilities = 0;
-    // Do not clear the temporary R-mode policy here: the worker pipe registers
-    // before Main and may already hold this connection's policy. CloseNamedpipe
-    // and the worker's disconnect path clear it for a replaced Server.
     const ULONGLONG deadline = GetTickCount64() + 250;
     while (GetTickCount64() < deadline)
     {
@@ -517,8 +514,8 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
             GetPipeClientId(), NextProtocolId(nextRequestId),
             FanyImeProtocol::Capabilities | FanyImeProtocol::CharacterSetShortcut |
                 FanyImeProtocol::CompositionRestore | FanyImeProtocol::CaretStateIndicator |
-                FanyImeProtocol::TrilingualCycle | FanyImeProtocol::InputStateShortcuts |
-                FanyImeProtocol::TemporaryJapaneseLongVowel | FanyImeProtocol::ServerCompositionCancel |
+                FanyImeProtocol::InputStateShortcuts |
+                FanyImeProtocol::ServerCompositionCancel |
                 FanyImeProtocol::FocusFieldAttestation | FanyImeProtocol::VoiceInsertReceipt);
         BOOL ret = WriteFile(hPipeHandle, &hello, sizeof(hello), &bytesWritten, NULL);
         // Never authorize keys from merely writing a hello. An old Server
@@ -1390,11 +1387,6 @@ int SendMoveCandidateWndEventToUIProcess()
     return SendMoveCandidateWndEventToUIProcessViaNamedPipe();
 }
 
-int SendLangbarRightClickEventToUIProcess(const RECT *prcArea)
-{
-    return SendLangbarRightClickEventToUIProcessViaNamedPipe(prcArea);
-}
-
 //
 // Named pipe
 //
@@ -1949,20 +1941,6 @@ int SendMoveCandidateWndEventToUIProcessViaNamedPipe()
     namedpipeData.request_id = 0;
     namedpipeData.event_type = FanyImePipeEventType::MoveCandidateWnd;
     return SendToNamedpipe() ? 0 : -1;
-}
-
-int SendLangbarRightClickEventToUIProcessViaNamedPipe(const RECT *prcArea)
-{
-    // Menu is global UI: send on the session-less Aux pipe so a suspended /
-    // unfocused TIP can still ask Server to show it. Do not use Main / focus
-    // session activation — that path is intentionally down after focus loss.
-    if (!prcArea)
-    {
-        return -1;
-    }
-    SendToAuxNamedpipe(
-        fmt::format(L"LangbarRightClick|{}|{}|{}|{}", prcArea->left, prcArea->top, prcArea->right, prcArea->bottom));
-    return 0;
 }
 
 int SendIMEActivationEventToUIProcessViaNamedPipe()

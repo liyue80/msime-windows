@@ -32,17 +32,13 @@ struct WordItem
     // user typed (including abbreviated pinyin).
     std::string pinyin;
     // The complete quanpin key read from the database.  It is deliberately
-    // separate from pinyin: abbreviated quanpin and shuangpin candidates use
-    // their typed code for advancement, but phrase creation must persist a
-    // complete, unambiguous pronunciation.
+    // separate from pinyin: abbreviated quanpin candidates use their typed code
+    // for advancement, but phrase creation must persist a complete, unambiguous
+    // pronunciation.
     std::string canonical_pinyin;
     std::string word;
     std::int64_t weight = 0;
     CandidateSource source = CandidateSource::Database;
-    // 产出该候选的输入方案。五笔拼音混输时同一个组合里既有五笔码表候选又有拼音候选，
-    // 调频、删除、固定位置和上屏后的组合推进都必须按候选自己的方案走，不能按会话方案
-    // 一刀切。默认 Quanpin：拼音、英文、云、本地模式候选共用拼音侧的读写路径，只有
-    // 五笔与日语候选需要显式标成自己的方案。
     SchemeType scheme = SchemeType::Quanpin;
     int fixed_position = 0;
     bool fuzzy = false; // Matched typed code may differ from canonical pronunciation.
@@ -55,8 +51,8 @@ struct WordItem
     // 排序仍按 corrected_from 走，不受这一位影响。
     bool jianpin_expansion = false;
     // 只有整句联想（Google 解码器的 Fallback、kenlm 词格的 Generated）产出的那一行才置位。
-    // Generated/Fallback 同时被原样上屏、英文、日期、拆字、假名、译文等合成候选借用，
-    // 候选窗的〔Trigram〕/〔Unigram〕来源标签只认这个标记，不能单凭 source 判断。
+    // Generated/Fallback 同时被原样上屏等合成候选借用，候选窗的〔Trigram〕/〔Unigram〕
+    // 来源标签只认这个标记，不能单凭 source 判断。
     bool sentence_association = false;
     // 字母词（msime.db 的 latin_words：T恤、AA制）单独出的那一行。来源仍记 Database，上屏、推进组合、
     // 繁体展开都和普通词条一样；只是它在 tbl_* 里没有行，调频、置顶、删词改不到它，只会白记选择计数，
@@ -67,20 +63,9 @@ struct WordItem
     // 整串输入），canonical_pinyin 是它自己的完整读音。调频只按自己的键加权，不参与按排位挪位置，见
     // InputSession::learn_candidate。
     bool prefix_completion = false;
-    // 英文候选模式里 english.db 短语表（english_phrases）查出的那一行：pinyin 是去掉空格和标点的小写键，
-    // word 是短语写法（according to）。来源记 Generated：短语不在 english_words 里，调频、置顶、删词、
-    // 固定排位都改不到它，按 Generated 走就都不碰它。
-    bool english_phrase = false;
-    // 候选汉字的读音（拼音，轻声音节没有调号），多个读音用逗号分隔（U 模式拆字表最多带两个）。需要
-    // 反显注音的模式由查询方直接填：U 模式拆字表里带了读音列，读到就填在这里；空表示这个字
-    // 在上游数据里没有读音。它不参与上屏、组合推进和调频——拼音候选的输入码仍只看
-    // pinyin / canonical_pinyin。读音跟着候选走过排序、去重和繁体展开，放到查询结果的侧表里
-    // 对不上位置，所以和 corrected_from / output_text 一样留在通用类型上；多出的一个
-    // std::string 只随候选向量存在，不进词库。
-    std::string reading;
     // 繁体模式下这一项显示与上屏的写法，由 server 展开候选列表时填（见
     // server/src/ipc/traditional_variant_expansion_policy.h），组页与上屏读它。空表示这一项没有
-    // 展开，输出文字由 server 按当前字形从 word 得到（简体模式、日语方案、U 模式拆字列表下就是 word）。
+    // 展开，输出文字由 server 按当前字形从 word 得到（简体模式下就是 word）。
     // 引擎不填也不读；word 始终是简体底词，学习与删除都按 word 走。
     std::string output_text;
     // 同一个底词展开出的第几项：0 是这个底词在列表里留下的第一项，大于 0 是紧跟在它后面的其余写法。

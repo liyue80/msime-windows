@@ -13,7 +13,7 @@
 | `src/UI/`、`src/Candidate/` | TSF 候选 UI element、候选状态、候选提交与布局通知；可见候选窗主要由 Server 绘制 |
 | `src/IPC/` | Main / ToTsf / Worker / Aux Named Pipe 协议、握手、请求配对和重连状态 |
 | `src/Thread/`、`src/Tf/` | 焦点、context stack、文本布局等 TSF sink |
-| `src/Compartment/`、`src/LanguageBar/` | 中英文、标点、全半角 compartment 与语言栏按钮 |
+| `src/Compartment/` | 中英文、标点、全半角 compartment |
 | `src/Register/`、`src/DisplayAttribute/` | COM/TSF 注册及预编辑显示属性 |
 | `src/Global/`、`src/Header/`、`src/Utils/` | 全局状态、资源/常量、COM 与 Win32 工具 |
 | `src/DllMain.cpp`、`src/Server.cpp` | DLL 入口、class factory、引用计数和注册导出 |
@@ -125,16 +125,16 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
   新 composition 的候选；保留现有 session-active 与 async-cleanup 防护。
 - Server 不可用时只能提交 TSF 已确定拥有的本地原始输入。没有候选权威时不要猜测候选文本；服务
   恢复后先完成 focus session 激活/reset，再排空 deferred keys。
-- CN→EN、标点和全半角切换同时涉及 preserved key、TSF compartment、语言栏和 Server 状态。
+- CN→EN、标点和全半角切换同时涉及 preserved key、TSF compartment 和 Server 状态。
   composition 中切换模式时须保持“先正确提交，再应用 compartment”的既有顺序，避免宿主双提交。
 - `raw` / `pinyin` / `empty` 预编辑样式定义在 `src/Global/FanyDefines.h`；新增样式时同步检查配置读取、
   caret 映射和 Server 返回的 `Preedit` 消息，不能只改显示字符串。
 
 ## 资源、注册与日志
 
-- CLSID、profile GUID、compartment GUID、语言栏 GUID 与注册表路径属于持久身份。除非明确进行迁移，
+- CLSID、profile GUID、compartment GUID 与注册表路径属于持久身份。除非明确进行迁移，
   不要重新生成或改写；改动时同时核对 `Register/`、`Globals.*`、`.rc` 与卸载路径。
-- 新增/替换图标时同步资源 ID、`.rc`、`CMakeLists.txt` 和 `LanguageBar` 的索引；浅色/深色图标应成对。
+- 新增/替换图标时同步资源 ID、`.rc` 和 `CMakeLists.txt`；浅色/深色图标应成对。
 - **ICO 一律用 `scripts/convert-png-to-ico.ps1` 生成**（SVG 或大 PNG 都能直接喂），不要手敲
   `magick ... icon:auto-resize=256,128,64,48,32,24,16`：那组尺寸缺 20/28/36/40/44，任务栏和 Win+Space 在
   125%/175% 等缩放下会拿相邻帧缩放而发虚；SVG 不先加 `-background none` 会得到白底。源文件（SVG）与 ICO
@@ -216,7 +216,7 @@ Release：
 .\scripts\lcompile-release.ps1 32
 ```
 
-本目录的 `windows_ipc_contract` 在 x64/x86 上验证协议布局、版本握手与语音分帧；CI 还构建 Server 和 GUI 框架，并在锁定词库上运行 Server 测试。这些检查不能替代真实 TSF 宿主行为回归。按改动范围做手工回归：
+本目录的 `windows_ipc_contract` 在 x64/x86 上验证保留的协议布局、版本握手与语音分帧。这些检查不能替代真实 TSF 宿主行为回归。按改动范围做手工回归：
 
 - 至少验证 x64 宿主；协议、注册、资源或发布改动同时验证 x86 DLL；
 - 输入首键、连续输入、空格/数字键盘选词、翻页、退格、光标移动和标点提交；

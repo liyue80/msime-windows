@@ -91,7 +91,6 @@ json::object BatchResult(bool ok, std::string message, size_t failed)
     return result;
 }
 
-// 快捷短语允许首尾空行（模板类短语常以空行结尾），但整条不能只有空白。
 void PostDictCacheReset()
 {
     if (const HWND hwnd = FindWindowW(L"metasequoiaime_windows", L"metaseuqoiaimecandwnd"))
@@ -155,9 +154,8 @@ bool IsPinyinAnnotatableHan(uint32_t codepoint)
     return codepoint >= 0x4E00 && codepoint <= 0x9FFF;
 }
 
-// 五笔按字查 wubi86，不受 cpp-pinyin 的范围限制：扩展 A、兼容表意字，以及 2/3 平面上的
 // 扩展 B 及以后各区都放行，查不到码的字交给取码那一步去报「缺少编码」。
-bool IsPureHanPhrase(const std::string &word, bool (*is_han)(uint32_t) = IsPinyinAnnotatableHan)
+bool IsPureHanPhrase(const std::string &word)
 {
     if (word.empty())
         return false;
@@ -168,7 +166,7 @@ bool IsPureHanPhrase(const std::string &word, bool (*is_han)(uint32_t) = IsPinyi
         while (it != word.end())
         {
             const uint32_t codepoint = utf8::next(it, word.end());
-            if (!is_han(codepoint))
+            if (!IsPinyinAnnotatableHan(codepoint))
                 return false;
             ++count;
         }
@@ -327,8 +325,6 @@ std::string SanitizeExportField(std::string value)
     return value;
 }
 
-// 三版五笔码表。设置页的词库 id、msime.db 里的表、日志种类各一一对应；86 沿用原来的 id「wubi」
-// 和导出文件名，旧版本导出的文件、已有的日志行照旧可用。
 // 日志里 `dictionary` 列的取值。未知词库返回 nullptr。
 const char *JournalKind(const std::string &dictionary)
 {
@@ -549,10 +545,7 @@ bool InsertChineseWord(sqlite3 *db, const quanpin::Segments &segments, const std
     return true;
 }
 
-// 拼音带码、纯汉字、英文、五笔四条导入路径此前各存一份逐字相同的 40 行汇总块。
-// 收口到这里，避免加「纯汉字导入五笔」时变成第四份副本。
-// ImportQuickPhrase 刻意留在外面：它那份副本不调 NotifyImeServerClearDictCache，
-// 收编进来会凭空给快捷短语导入加上清缓存通知。改它要先确认这个差异是有意还是漏的。
+// 导入结果的统一汇总。
 json::object SummarizeImport(int inserted, int skipped, int failed, const std::vector<std::string> &error_details)
 {
     if (inserted == 0 && skipped == 0 && failed == 0)
@@ -590,16 +583,6 @@ json::object SummarizeImport(int inserted, int skipped, int failed, const std::v
     return Result(inserted > 0 || (failed == 0 && skipped > 0), message);
 }
 
-// 一次性把 wubi86 的单字行读进内存。wubi86 只有 UNIQUE(key,value) 与
-// idx(key,weight)，两个索引的首列都不是 value，所以「按字查码」是全表扫描——
-// EXPLAIN QUERY PLAN 走 SCAN wubi86 USING COVERING INDEX，实测 3.38ms/字，
-// 2000 字的人名文件要 6.8 秒。整表读一次约 25ms，之后全内存查。
-// 用户在设置页自造的单字码（日志里 user_inserted=1 的 wubi 单字行）。它们和出厂码同住
-// wubi86，只看 wubi86 分不出来；不排除的话，给「张」自造的 aaaa 会按字典序压过出厂的
-// xtay，此后每个含「张」的词都取错码，导入还照样报成功。读不到日志时返回空集，退回
-// 只看 wubi86 的行为。
-// 三版五笔的词组取码规则相同，只是单字码从各自的表里取。
-// 还没带 98、新世纪表的旧词库里没有这一版的表：直接报出来，不把「no such table」原样丢给用户。
 bool BoolValue(const json::object &obj, const char *key)
 {
     const auto *value = obj.if_contains(key);
@@ -1582,8 +1565,7 @@ json::object ImportForeign(const json::object &request)
     return result;
 }
 
-// 纯汉字词组 -> 五笔码的导入。与 ImportHans 同构，差别只在码从哪来：
-// 拼音走 cpp-pinyin 注音，五笔走所选那一版码表的单字码，按（三版共用的）词组取码规则组合。
+// 拼音词条的增删改。
 json::object MutateChinese(const json::object &request)
 {
     const std::string mode = StringValue(request, "dictionary");

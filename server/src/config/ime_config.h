@@ -120,7 +120,7 @@ struct AiAssistantConfig
     // DeepSeek reasoning effort: disabled | low | high | max. Other providers ignore it.
     std::string thinking = "disabled";
     // response_format 策略：auto | force | off，见 ChatCompletions::JsonMode。AI 联想与候选词
-    // 翻译共用这一项，两边对同一个端点的请求形状保持一致。
+    // AI 请求使用这一项，客户端与服务端对同一端点的请求形状保持一致。
     std::string json_mode = "auto";
     // custom_1 | custom_2 | custom_3
     std::string prompt_id = "custom_1";
@@ -158,15 +158,7 @@ struct AiAssistantConfig
 
 
 
-// [bilibili_translate] 段：哔哩哔哩 Index-Translate 免费接口，不需要凭据，只选模型。
-
-
-// 候选词翻译读取的整份配置快照。provider 来自 [translation].provider，旧配置没有这个键时由
-// 配置的副本，ai 复用 AI 辅助当前服务商。配置加载和相关设置写入后整份替换，翻译 worker 与
-// 候选线程只读快照，不直接读会被重载改写的各段全局字符串。
-
-
-// [network] 段：云输入、模型下载、AI、翻译、语音等所有出站请求共用的代理设置。
+// [network] 段：云输入、模型下载、AI 和语音等所有出站请求共用的代理设置。
 struct NetworkProxyConfig
 {
     std::string mode = "system"; // system（跟随系统）| none（直连）| custom（自定义 HTTP 代理）
@@ -215,7 +207,6 @@ std::string MergeConfigIntoTemplate(const std::string &template_text, const std:
                                     const std::string &baseline_text);
 bool ReloadImeConfigIfChanged();
 const std::filesystem::path &GetImeConfigPath();
-const std::string &GetConfiguredSessionBackend();
 int GetConfiguredCandidatePageSize();
 bool SetConfiguredCandidatePageSize(int page_size);
 const std::string &GetConfiguredCandidateFont();
@@ -251,8 +242,8 @@ const std::string &GetConfiguredCharacterSet();
 bool SetConfiguredCharacterSet(const std::string &character_set);
 bool GetConfiguredCharacterSetShortcutEnabled();
 bool SetConfiguredCharacterSetShortcutEnabled(bool enabled);
-// Shift+Enter commits the converted spelling under the Shuangpin scheme. Turning it off
-// leaves the chord to the plain Enter path, which commits the raw input.
+// Shift+Enter commits the converted spelling. Turning it off leaves the chord to the plain
+// Enter path, which commits the raw input.
 bool GetConfiguredPinyinCommitShortcutEnabled();
 bool SetConfiguredPinyinCommitShortcutEnabled(bool enabled);
 // "chinese" | "english" — default CN/EN when activating this IME.
@@ -279,11 +270,6 @@ inline FanyImeInputStateShortcuts::Values InputStateShortcutViews(const InputSta
 }
 const InputStateShortcutValues &GetConfiguredInputStateShortcuts();
 bool SetConfiguredInputStateShortcut(std::size_t index, const std::string &binding);
-// 用户放在 <数据目录>/shuangpin/custom/*.toml 的自定义双拼，每次调用都重新扫描和解析。
-// 解析失败的文件也列出来，error 写明原因，设置页据此把它显示成不可选。
-
-// 把一份自定义双拼 TOML 文本解析成 profile（profile.name 取 schema）。errors 为空才算成功。
-
 // 造词时 Esc 只清未选拼音、保留已选词（小狼毫风格）；关闭时 Esc 直接整体取消。
 bool GetConfiguredEscapeKeepsSelectedWord();
 bool SetConfiguredEscapeKeepsSelectedWord(bool enabled);
@@ -318,9 +304,6 @@ metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinOptions();
 metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinRuleStates();
 // key is the config key without section, e.g. "fuzzy_n_l"; unknown keys return false.
 bool SetConfiguredFuzzyPinyinRule(const std::string &key, bool enabled);
-// User helpcode tables under <data>/helpcodes/custom, rescanned on every call so a file dropped
-// there shows up the next time the settings page asks. Names fall back to the file stem.
-
 bool GetConfiguredFloatingToolbarEnabled();
 bool SetConfiguredFloatingToolbarEnabled(bool enabled);
 bool GetConfiguredCaretStateIndicatorEnabled();
@@ -393,7 +376,6 @@ double GetConfiguredAssocSentenceCollocationPenalty();
 double GetConfiguredAssocSentenceCollocationNonPenalty();
 double GetConfiguredAssocSentenceCollocationWeakPenalty();
 double GetConfiguredAssocSentenceCollocationRearPenalty();
-// 候选混输总开关：关掉后英文、emoji、颜文字、快捷短语、日期时间都不再混进候选，各自的开关值保留。
 // DR Dict 词典联动（[dr_dict]）。enabled 是总开关，管候选右键菜单的「查词典」；两个快捷键各自另有开关，
 // 总开关关着时它们也不生效（GetConfiguredDrDictLookup*Hotkey 已经把总开关算进去了）。
 bool GetConfiguredDrDictEnabled();

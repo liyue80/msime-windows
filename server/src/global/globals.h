@@ -66,7 +66,7 @@ struct CreatingWordState
     // 已选各段选中时的字形都相同。变成 false 之后不再变回 true。
     bool all_segments_same_character_set = true;
     // 前缀的输出文字（规则见 FanyImeIpc::ChosenTextForOutput）。工作线程在每段选中后写（ProcessSelectionKey），
-    // 撤回快照恢复时随整个结构一起回来。读方：工作线程上的造词中间态管道载荷、三语循环键与 TSF 行内预编辑
+    // 撤回快照恢复时随整个结构一起回来。读方：工作线程上的造词中间态管道载荷与 TSF 行内预编辑
     // （GetTsfPreedit），界面线程上的候选窗预编辑（GetPreedit）。界面线程不碰会话与转换器，所以算好存成字段。
     std::string prefix_text;
     bool active = false;
@@ -112,7 +112,6 @@ struct CreatingWordSnapshot
     // may stand anywhere, retraction still wins.
     bool raw_edited_after_selection = false;
     // Restored after the current suffix, separately from the consumed prefix.
-    std::string consumed_terminal_helpcode_with_cases;
 };
 
 // One-shot hand-off from restore_last_selection to the frame builder: the
@@ -127,12 +126,6 @@ struct RestoredSelectionHighlight
 struct CompositionState
 {
     std::string segmented_pinyin;
-    // 双拼会话的原串切分与转换后的全拼切分，给外观里「双拼显示全拼」两个开关用。只在
-    // shuangpin_forms_source 仍等于 segmented_pinyin 时有效：特殊模式、英文模式等改写了
-    // segmented_pinyin 的组合会让它们自动失效。
-    std::string shuangpin_raw_segmentation;
-    std::string shuangpin_quanpin_segmentation;
-    std::string shuangpin_forms_source;
     std::string raw_input_with_cases;
     size_t caret_position = 0;
     CreatingWordState creating_word;
@@ -145,47 +138,14 @@ struct CompositionState
     // prefix it belongs to. Set by restore_last_selection, consumed (and reset)
     // by the caller.
     RestoredSelectionHighlight restored_selection_highlight;
-    // 直接辅助码下用 ; 进入末尾辅助码时整理前的原串，和整理后的整串（纯双拼 + 末尾段开头）。退格删掉这个
-    // 末尾段开头时，raw 仍等于 direct_end_trigger_rewritten 才恢复原串；之后再改过前面就只删这一个字符。
-    std::string direct_end_trigger_original;
-    std::string direct_end_trigger_rewritten;
-
-    void clear_direct_end_trigger()
-    {
-        direct_end_trigger_original.clear();
-        direct_end_trigger_rewritten.clear();
-    }
-
-    // 翻页键触发辅助码（engine/contracts/paging_helpcode.h）。按下开着的翻页键时记下当时的输入串：之后的字母只有
-    // 在输入串还是这一串（没再敲、没选词、没撤回）、且当前不在第一页时才进辅助码。高亮上下移动不清它。
-    std::string paging_helpcode_armed_raw;
-    // 进了辅助码之后：改写前的输入串（万象式直接辅助码下还带着各音节的辅码）、改写后的整串，以及当时停在的那一页
-    // 与高亮。退格删掉这个辅码、输入串仍等于 paging_helpcode_rewritten 时，回到改写前的输入串与那一页。
-    std::string paging_helpcode_original;
-    std::string paging_helpcode_rewritten;
-    RestoredSelectionHighlight paging_helpcode_highlight;
-
-    void clear_paging_helpcode()
-    {
-        paging_helpcode_armed_raw.clear();
-        paging_helpcode_original.clear();
-        paging_helpcode_rewritten.clear();
-        paging_helpcode_highlight = {};
-    }
-
     void clear()
     {
         segmented_pinyin.clear();
-        shuangpin_raw_segmentation.clear();
-        shuangpin_quanpin_segmentation.clear();
-        shuangpin_forms_source.clear();
         raw_input_with_cases.clear();
         caret_position = 0;
         creating_word.clear();
         selection_history.clear();
         restored_selection_highlight = {};
-        clear_direct_end_trigger();
-        clear_paging_helpcode();
     }
 
     void clear_creating_word()
@@ -203,15 +163,14 @@ struct CompositionState
     // selected_page_prefix is the normalized prefix that list was built for, so a
     // restore can re-highlight that item once it rebuilt the same page.
     void push_selection_snapshot(const std::string &consumed_raw_input_with_cases, int selected_absolute_index = -1,
-                                 const std::string &selected_page_prefix = std::string(),
-                                 const std::string &consumed_terminal_helpcode_with_cases = std::string())
+                                 const std::string &selected_page_prefix = std::string())
     {
         if (consumed_raw_input_with_cases.empty())
         {
             return;
         }
         selection_history.push_back({consumed_raw_input_with_cases, creating_word, selected_absolute_index,
-                                     selected_page_prefix, false, consumed_terminal_helpcode_with_cases});
+                                     selected_page_prefix, false});
     }
 
     // Typing a character after a selection locks the newest snapshot: Backspace
@@ -232,11 +191,6 @@ struct CompositionState
         return !selection_history.empty() && selection_history.back().raw_edited_after_selection;
     }
 
-    bool has_shuangpin_forms() const
-    {
-        return !shuangpin_quanpin_segmentation.empty() && shuangpin_forms_source == segmented_pinyin;
-    }
-
     RestoredSelectionHighlight take_restored_selection_highlight()
     {
         RestoredSelectionHighlight highlight = std::move(restored_selection_highlight);
@@ -251,11 +205,7 @@ struct CompositionState
     // One placement rule regardless of the caret: the spelling goes back in front
     // of the current suffix (raw only ever holds what follows the newest
     // selection), and the caret shifts by the restored prefix length, keeping its
-    // distance to the suffix. That is Rime's "input grows, the caret does not
-    // move" translated to this shrinking-raw model: caret 0 (standing behind the
-    // word) lands at the end of the restored word, caret at the end of the raw
-    // stays at the end. A separately consumed terminal helpcode goes after the
-    // current suffix; only a caret at its end follows the restored helpcode.
+    // distance to the suffix.
     bool restore_last_selection()
     {
         if (selection_history.empty())
@@ -265,18 +215,8 @@ struct CompositionState
         CreatingWordSnapshot snapshot = std::move(selection_history.back());
         selection_history.pop_back();
         const std::size_t restored_length = snapshot.consumed_raw_input_with_cases.size();
-        if (!snapshot.consumed_terminal_helpcode_with_cases.empty())
-        {
-            caret_position = (std::min)(caret_position, raw_input_with_cases.size());
-        }
-        const bool caret_at_end = caret_position == raw_input_with_cases.size();
         raw_input_with_cases.insert(0, snapshot.consumed_raw_input_with_cases);
         caret_position += restored_length;
-        raw_input_with_cases += snapshot.consumed_terminal_helpcode_with_cases;
-        if (caret_at_end)
-        {
-            caret_position += snapshot.consumed_terminal_helpcode_with_cases.size();
-        }
         creating_word = std::move(snapshot.previous_creating_word);
         restored_selection_highlight = {snapshot.selected_absolute_index, std::move(snapshot.selected_page_prefix)};
         return true;
@@ -609,7 +549,7 @@ struct CandidatePageSnapshot
     // 这一页第一个候选的绝对下标。横排固定宽度时各页个数不等，不能再用 page_index * page_size 推。
     int page_start = 0;
     int selected_index_in_page = 0;
-    // V 模式的候选按字母选（a 是第一个），左侧标签跟着换；其余模式仍是 1..9。
+    // 候选左侧标签默认是 1..9。
     bool letter_labels = false;
     // page_count mirrors current_page_count() and page_item_count mirrors cur_page_item_cnt. Both are carried because
     // the height estimate prefers the derived count and only falls back to the rendered one.
@@ -623,7 +563,7 @@ struct CandidatePageSnapshot
     // 第一个的绝对下标是 expanded_start。点选时连同文字一起交回工作线程核对。
     std::vector<std::wstring> expanded_words;
     int expanded_start = 0;
-    // 英文候选模式里停靠在候选窗旁的 DR Dict 弹窗要显示的词（高亮的英文候选，小写）；为空时收起弹窗。
+    // 高亮候选为纯 ASCII 英文词时，停靠在候选窗旁的 DR Dict 弹窗要显示的词（小写）；为空时收起弹窗。
     // 界面线程放好候选窗后连同卡片位置交给 DrDictDock。
     std::wstring dr_dict_dock_word;
     // Generation stamped by the worker at publish time. The UI thread echoes this exact value back

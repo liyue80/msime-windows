@@ -1,14 +1,12 @@
-"""others.db 的符号部分：表情面板的 symbol_catalog 与 S 模式、符号混输查的 symbol_code。
+"""others.db 的符号部分：表情面板读取的 symbol_catalog。
 
 源数据在 msime-dictionary 的 sources/symbols/：
     wanxiang_symbols.yaml  rime-wanxiang 的符号表，取 symbols: 下 `'/编码': [符号, ...]` 分组
     codex_sym.txt          rime-wanxiang 从 typst/codex 生成的 `名称<TAB>符号`
     wanxiang-unrenderable.txt  Windows 自带字体显示不了的符号（scripts/check-symbol-rendering.py 生成），一律不入库
-    symbol-names.tsv       msime 的打拼音出符号名称表：`名称<TAB>全拼<TAB>符号[<空格>符号...]`（逗号 → ，,，书名号 → 《》〈〉），
-                           万象只按分组码收标点，标点和数学符号的拼音读音从这里来
 
-万象表里不是符号的分组不收：Emoji 分类（E 模式和表情面板已有 emoji）、元素周期表（元素信息文本）、
-XCompose 合成（编码含标点，S 模式只能输入字母）。
+万象表里不是符号的分组不收：Emoji 分类（表情面板已有 emoji）、元素周期表（元素信息文本）、
+XCompose 合成（编码含标点）。
 """
 
 from __future__ import annotations
@@ -23,25 +21,15 @@ from .others_db import Pinyin
 WANXIANG = "sources/symbols/wanxiang_symbols.yaml"
 CODEX = "sources/symbols/codex_sym.txt"
 UNRENDERABLE = "sources/symbols/wanxiang-unrenderable.txt"
-READINGS = "sources/symbols/symbol-names.tsv"
 
 _GROUP_LINE = re.compile(r"""^ {4}(['"])/(.*?)\1:\s*\[(.*)\]\s*(?:#.*)?$""")
 _COMMENT_LINE = re.compile(r"^ {4}#\s*(.*?)\s*$")
 _CODE = re.compile(r"[A-Za-z]+\Z")
 _CODEPOINT = re.compile(r"U\+([0-9A-F]{4,6})\Z")
 
-# 万象用数字作编码的「同一个数的各种写法」：S 模式只能输入字母，改用读音作编码。
+# 万象用数字作编码的「同一个数的各种写法」，在面板搜索关键词里改用读音作编码。
 DIGIT_CODES = {"0": "ling", "1": "yi", "2": "er", "3": "san", "4": "si", "5": "wu", "6": "liu", "7": "qi", "8": "ba",
-               "9": "jiu", "10": "shi"}# Dingbats 区的无衬线带圈数字 ➀–➉、➊–➓ 和 ①–⑩、❶–❿ 在候选窗里看不出区别，万象两套都收了，
-# 列在一起就像同一个符号出现了两次，所以不收。
-_VISUAL_DUPLICATES = ((0x2780, 0x2793),)
-# 数字别名混进普通候选时只取序号写法：带圈 ①–⑩、带括号 ⑴–⑽、带点 ⒈–⒑、带圈零 ⓪。
-_SEQUENCE_NUMBERS = ((0x2460, 0x2469), (0x2474, 0x247D), (0x2488, 0x2491), (0x24EA, 0x24EA))
-# 单音节中文名称默认不收（见 parse_readings），这里列出的照收，接受它们在混输时紧跟首选：打 dian 出间隔号 ·，
-# 以及 #928 列出的运算、方位与图形单字（jia +、cheng ×、du °、zuo ←、yuan ○ 等）。
-SINGLE_SYLLABLE_NAMES = frozenset({
-    "点", "度", "加", "正", "乘", "叉", "错", "角", "分", "秒", "左", "右", "上", "下", "圆", "圈",
-})
+               "9": "jiu", "10": "shi"}
 
 # 万象的 /a…/z 里也收了数学字母（𝐚 𝑎 𝒂…），面板的「拉丁扩展」不重复列出，它们在「数学字母」标签页。
 _MATH_ALPHANUMERIC = (0x1D400, 0x1D7FF)
@@ -51,7 +39,7 @@ _MATH_STYLES = (("粗体", "sxc"), ("斜体", "sxx"), ("粗斜体", "sxz"), ("�
                 ("无衬线斜体", "sxwx"), ("无衬线粗斜体", "sxwz"), ("等宽体", "sxd"), ("希腊粗体", "xlc"),
                 ("希腊斜体", "xlx"), ("希腊粗斜体", "xlz"), ("希腊无衬线粗体", "xlwc"), ("希腊无衬线粗斜体", "xlwz"))
 
-# 表情面板符号页：父标签（面板上显示为图标，取第一个符号）→ 小标题 → 万象分组编码。没列出的分组只供 S 模式输入。
+# 表情面板符号页：父标签（面板上显示为图标，取第一个符号）→ 小标题 → 万象分组编码。
 PANEL_TABS = (
     ("数学", (("数学符号", ("sx",)), ("大于小于", ("dy", "xy")), ("因为所以", ("yw", "sy")), ("上标", ("sb",)),
               ("下标", ("xb",)))),
@@ -189,78 +177,6 @@ def parse_unrenderable(text: str) -> set[str]:
     return symbols
 
 
-def parse_readings(text: str) -> list[tuple[str, str]]:
-    """symbol-names.tsv 的 `(编码, 符号)`，按文件顺序；同一编码的多行混输时第一行紧跟首选。
-
-    中文名称的编码是全拼去掉 `'`（逗号 dou'hao → douhao），拉丁名称（拼音列是 `-`）的编码就是名称本身（gamma）。
-    单音节的中文名称（派 pai、度 du、套 tao、一 yi）不收：msime 引擎只让它们跟在那个字后面、最早排第 4 位，
-    这里的混输把第一行放在首选后面，收进来就会在打常用音节时冒出符号；数字序号仍由万象分组与 DIGIT_CODES 给出。
-    SINGLE_SYLLABLE_NAMES 里的名称（点 dian → ·、加 jia → ＋ 等）例外。
-    """
-    entries = []
-    for number, line in enumerate(textutil.universal_lines(textutil.without_bom(text)), start=1):
-        if not line or line.startswith("#"):
-            continue
-        fields = line.split("\t")
-        if len(fields) != 3 or not fields[0] or not fields[2]:
-            raise ValueError(f"{READINGS}:{number}: expected name<TAB>pinyin<TAB>symbols")
-        name, pinyin, symbols = fields
-        if pinyin == "-":
-            code = name
-        else:
-            syllables = pinyin.split("'")
-            if len(syllables) == 1 and name not in SINGLE_SYLLABLE_NAMES:
-                continue
-            code = "".join(syllables)
-        if not re.fullmatch(r"[a-z]+", code):
-            raise ValueError(f"{READINGS}:{number}: expected a lowercase pinyin or Latin name")
-        entries.extend((code, symbol) for symbol in symbols.split(" "))
-    return entries
-
-
-def input_code(code: str) -> str | None:
-    """S 模式能输入的编码：只含字母，统一小写（万象的 /a 与 /A 合成一个 a）；数字编码改用读音。"""
-    if _CODE.match(code):
-        return code.lower()
-    return DIGIT_CODES.get(code)
-
-
-def code_rows(groups: list[Group], readings: list[tuple[str, str]], codex: list[tuple[str, str]],
-              excluded: set[str]) -> list[tuple]:
-    """symbol_code 的行：(编码, 符号, sort_order, 可混输)。万象分组在前、按文件顺序，然后是 symbol-names.tsv 的拼音读音，
-    codex 名称在后。
-
-    可混输：符号混输只在普通拼音候选里认整串精确匹配，所以读得成拼音的编码（douhao、xi）也照样混进来，
-    只有单字母编码不混（混输从两个字母起才查）。数字别名（yi、er）只混序号写法（① ⑴ ⒈ ⓪），
-    一、壹、¹ 这些仍只在 S 模式里出。
-    """
-    rows, seen = [], set()
-
-    def add(code: str, symbol: str, digit: bool = False) -> None:
-        if symbol in excluded or (code, symbol) in seen:
-            return
-        seen.add((code, symbol))
-        if digit:
-            mixed = 1 if len(symbol) == 1 and any(low <= ord(symbol) <= high for low, high in _SEQUENCE_NUMBERS) else 0
-        else:
-            mixed = 1 if len(code) >= 2 else 0
-        rows.append((code, symbol, len(rows), mixed))
-
-    for group in groups:
-        code = input_code(group.code)
-        if code is None:
-            continue
-        for symbol in group.items:
-            add(code, symbol, digit=group.code in DIGIT_CODES)
-    for code, symbol in readings:
-        add(code, symbol)
-    for name, symbol in codex:
-        code = name.replace(".", "").lower()
-        if _CODE.match(code):
-            add(code, symbol)
-    return rows
-
-
 def catalog_rows(pinyin: Pinyin, groups: list[Group], codex: list[tuple[str, str]], excluded: set[str]) -> list[tuple]:
     """symbol_catalog 的行：(符号, 小标题, 父标签, sort_order, 关键词)，同一父标签、同一小标题的行连续。
 
@@ -300,8 +216,9 @@ def catalog_rows(pinyin: Pinyin, groups: list[Group], codex: list[tuple[str, str
     return rows
 
 
-def build(connection: sqlite3.Connection, catalog: list[tuple], codes: list[tuple]) -> None:
+def build(connection: sqlite3.Connection, catalog: list[tuple]) -> None:
     with connection:
+        connection.execute("DROP TABLE IF EXISTS symbol_code")
         connection.execute("DROP TABLE IF EXISTS symbol_catalog")
         connection.execute("\n            CREATE TABLE symbol_catalog (\n                symbol TEXT NOT NULL,\n"
                            "                category TEXT NOT NULL,\n                parent_category TEXT NOT NULL,\n"
@@ -310,10 +227,4 @@ def build(connection: sqlite3.Connection, catalog: list[tuple], codes: list[tupl
         connection.execute("CREATE INDEX idx_symbol_catalog_parent_order ON symbol_catalog(parent_category, sort_order)")
         connection.executemany("INSERT INTO symbol_catalog (symbol, category, parent_category, sort_order, keywords) "
                                "VALUES (?, ?, ?, ?, ?)", catalog)
-        connection.execute("DROP TABLE IF EXISTS symbol_code")
-        connection.execute("\n            CREATE TABLE symbol_code (\n                code TEXT NOT NULL,\n"
-                           "                symbol TEXT NOT NULL,\n                sort_order INTEGER NOT NULL,\n"
-                           "                mixed INTEGER NOT NULL,\n"
-                           "                PRIMARY KEY (code, symbol)\n            ) WITHOUT ROWID\n            ")
-        connection.executemany("INSERT INTO symbol_code (code, symbol, sort_order, mixed) VALUES (?, ?, ?, ?)", codes)
         textutil.analyze(connection, optimize=False)

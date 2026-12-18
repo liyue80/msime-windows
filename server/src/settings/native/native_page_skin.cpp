@@ -424,9 +424,6 @@ std::string SkinPage::ContentKey(const skinpreview::CandidateFont &font) const
     key += "\x1f" + Narrow(font.primary);
     for (const auto &family : font.fallbacks)
         key += "\x1e" + Narrow(family);
-    key += "\x1f" + model_->GetString("input.mode", "chinese");
-    key += "\x1e" + model_->GetString("input.schema", "shuangpin");
-    key += "\x1e" + model_->GetString("input.shuangpin_schema", "xiaohe");
     return key;
 }
 

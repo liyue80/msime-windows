@@ -1,6 +1,5 @@
 #include "settings/native/native_page_dictionary_panel.h"
 
-#include "ipc/candidate_display_text.h"
 #include "settings/foreign_dictionary.h"
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Window.h"
@@ -208,36 +207,11 @@ std::wstring DictionaryLabel(const std::string &dictionary)
 {
     if (dictionary == "quanpin")
         return L"全拼词库";
-    if (dictionary == "wubi")
-        return L"86 五笔词库";
-    if (dictionary == "wubi98")
-        return L"98 五笔词库";
-    if (dictionary == "wubixsj")
-        return L"新世纪五笔词库";
-    if (dictionary == "english")
-        return L"英文词库";
     if (dictionary == "latin")
         return L"字母词";
     return {};
 }
 } // namespace
-
-std::string WubiDictionaryId(const std::string &wubiSchema)
-{
-    if (wubiSchema == "wubi98" || wubiSchema == "wubixsj")
-        return wubiSchema;
-    return "wubi";
-}
-
-bool IsWubiDictionaryId(const std::string &dictionary)
-{
-    return dictionary == "wubi" || dictionary == "wubi98" || dictionary == "wubixsj";
-}
-
-std::wstring WubiDictionaryLabel(const std::string &dictionary)
-{
-    return IsWubiDictionaryId(dictionary) ? DictionaryLabel(dictionary) : std::wstring{};
-}
 
 // ---------------------------------------------------------------------------------
 // PageCard
@@ -1159,17 +1133,11 @@ std::wstring PageStatus(size_t offset, size_t count, size_t total)
 }
 
 DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
-    : context_(context), kind_(kind), dictionary_(kind == Kind::Quick  ? "quick"
-                                                  : kind == Kind::Seed ? "seeds"
-                                                                       : "quanpin"),
-      prefix_(kind == Kind::Quick  ? "quick-"
-              : kind == Kind::Seed ? "seed-"
-                                   : "dict-")
+    : context_(context), kind_(kind), dictionary_(kind == Kind::Seed ? "seeds" : "quanpin"),
+      prefix_(kind == Kind::Seed ? "seed-" : "dict-")
 {
     DictColumns columns;
-    if (kind_ == Kind::Quick)
-        columns.percents = {0.20f, 0.34f, 0.15f};
-    search_ = std::make_shared<DictInput>(kFontDefault, kind_ == Kind::Quick ? L"输入编码" : L"");
+    search_ = std::make_shared<DictInput>(kFontDefault, L"");
     search_->SetOnSubmit([this]() { Query(0, true); });
     // 清空搜索框就回到默认视图。输入过程中不查，否则每敲一个键都要打一次库。
     search_->Box()->SetOnTextChanged([this](const std::wstring &text) {
@@ -1177,38 +1145,10 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
             return;
         Query(0, true);
     });
-    if (kind_ == Kind::Quick)
-    {
-        Dropdown::Options options;
-        options.embedded = true;
-        options.checkSelected = true;
-        options.minWidth = 0.0f;
-        options.paddingLeft = 8.0f;
-        options.paddingRight = 8.0f;
-        options.menuMinWidth = 112.0f;
-        match_ = std::make_shared<Dropdown>(
-            std::vector<DropdownOption>{{L"前缀匹配", "prefix"}, {L"精确匹配", "exact"}}, options);
-        match_->SetValue("prefix");
-        match_->SetOnChanged([this](size_t, const DropdownOption &) {
-            // 换了匹配方式就按框里现在的编码重查；还没显示过的页面等 Attach 再查。
-            if (loaded_)
-            {
-                scroll_->ScrollToTop();
-                Query(0, true);
-            }
-        });
-        search_->SetTrailing(match_);
-    }
     TextStyle hint;
     hint.size = 13.0f;
     hint.wrap = true;
-    hint_ = std::make_shared<Label>(
-        kind_ == Kind::Quick ? L"编码只能包含英文字母；触发键 K "
-                               L"不属于编码内容。批量导入格式为：编码<Tab>短语<Tab>权重（兼容无权重的两列文件），"
-                               L"短语里的换行写成 \\n、Tab 写成 \\t。换行能否生效取决于目标输入框，"
-                               L"单行输入框会忽略换行"
-                             : L"",
-        hint, TextRole::Muted);
+    hint_ = std::make_shared<Label>(L"", hint, TextRole::Muted);
     // .dict-hint { padding: 0 22px 16px }
     hint_->SetMargin({22.0f, 0.0f, 22.0f, 16.0f});
     header_ = std::make_shared<DictTableHeader>(columns);
@@ -1232,15 +1172,6 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
         context_.host.Confirm(L"确定删除“" + Widen(data.word) + L"”吗？", [this, data, rowDictionary](bool confirmed) {
             if (!confirmed)
                 return;
-            if (rowDictionary == "english")
-            {
-                Post("delete", {{"dictionary", rowDictionary},
-                                {"oldWord", data.word},
-                                {"oldDisplay", data.display.empty() ? data.word : data.display},
-                                {"word", data.word},
-                                {"display", data.display.empty() ? data.word : data.display}});
-                return;
-            }
             Json payload = {{"dictionary", rowDictionary},
                             {"oldCode", data.code},
                             {"oldWord", data.word},
@@ -1281,7 +1212,7 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
     removeSelected_->SetDisabled(true);
     removeSelected_->SetOnClick([this]() { DeleteSelected(); });
 
-    if (kind_ == Kind::Quick || kind_ == Kind::Seed)
+    if (kind_ == Kind::Seed)
     {
         header_->SetLabels(HeaderLabels());
         body_->SetEmpty(EmptyText());
@@ -1326,7 +1257,7 @@ void DictionaryPanel::AddTo(Column &column)
         auto importButton = std::make_shared<Button>(L"批量导入", ButtonKind::Neutral);
         importButton->SetOnClick([this]() { Import("import"); });
         auto addButton =
-            std::make_shared<Button>(kind_ == Kind::Quick ? L"新增短语" : L"新增词条", ButtonKind::Primary);
+            std::make_shared<Button>(L"新增词条", ButtonKind::Primary);
         addButton->SetOnClick([this]() { OpenDialog(nullptr); });
         actions->Add(importButton);
         actions->Add(removeSelected_);
@@ -1372,12 +1303,8 @@ void DictionaryPanel::EnsureLoaded()
 
 std::array<std::wstring, 4> DictionaryPanel::HeaderLabels() const
 {
-    if (kind_ == Kind::Quick)
-        return {L"编码", L"快捷短语", L"权重", L"操作"};
     if (kind_ == Kind::Seed)
         return {L"读音", L"词条", L"权重", L"操作"};
-    if (dictionary_ == "english")
-        return {L"单词", L"显示内容", L"权重", L"操作"};
     if (dictionary_ == "latin")
         return {L"读音", L"词条", L"权重", L"操作"};
     return {L"编码", L"词条", L"权重", L"操作"};
@@ -1394,26 +1321,16 @@ void DictionaryPanel::SetDictionary(const std::string &dictionary)
     loading_ = false;
     status_->SetText(L"");
     SyncPager();
-    const bool english = dictionary_ == "english";
     const bool quanpin = dictionary_ == "quanpin";
-    const bool latin = dictionary_ == "latin";
     search_->SetText(L"");
-    search_->SetPlaceholder(english   ? L"输入英文前缀，例如 meta"
-                            : quanpin ? L"输入完整全拼，例如 nihao"
-                            : latin   ? L"输入要敲的字母前缀，例如 txu"
-                                      : L"输入五笔编码前缀");
+    search_->SetPlaceholder(quanpin ? L"输入完整全拼，例如 nihao" : L"输入要敲的字母前缀，例如 txu");
     hint_->SetText(
-        english ? L"按英文前缀查询；批量导入格式为：单词<Tab>显示内容<Tab>权重（兼容无权重的两列文件）"
-        : quanpin ? L"全拼新增会校验拼音合法性、汉字数量和重复词条；批量导入格式为：词语<Tab>全拼[<Tab>权重]（兼容 "
-                    L"Rime userdb.txt / dict.yaml，全拼可用空格或 ' 分音节；含英文字母的词自动按字母词导入）。"
-                    L"权重列按文件内的高低换算成 10～1000，没写权重的记 10"
-        : latin
-            ? L"字母词由英文字母和汉字组成（T恤、卡拉OK），字母照原样敲、汉字敲全拼；内置字母词只能查询。"
-              L"读音写成 t'xu 或 T xu，留空则自动注音；批量导入格式为：词语[<Tab>读音[<Tab>权重]]，"
-              L"权重按文件内的高低换算成 10～1000，没写的记 10"
-            : L"管理" + DictionaryLabel(dictionary_) +
-                  L"（跟随「输入」页选的五笔码表版本）的编码、词条及权重；批量导入格式为：词语<Tab>五笔编码[<Tab>权重]"
-                  L"（兼容 Rime dict.yaml）");
+        quanpin ? L"全拼新增会校验拼音合法性、汉字数量和重复词条；批量导入格式为：词语<Tab>全拼[<Tab>权重]（兼容 "
+                  L"Rime userdb.txt / dict.yaml，全拼可用空格或 ' 分音节；含英文字母的词自动按字母词导入）。"
+                  L"权重列按文件内的高低换算成 10～1000，没写权重的记 10"
+                : L"字母词由英文字母和汉字组成（T恤、卡拉OK），字母照原样敲、汉字敲全拼；内置字母词只能查询。"
+                  L"读音写成 t'xu 或 T xu，留空则自动注音；批量导入格式为：词语[<Tab>读音[<Tab>权重]]，"
+                  L"权重按文件内的高低换算成 10～1000，没写的记 10");
     header_->SetLabels(HeaderLabels());
     rows_.clear();
     body_->SetEmpty(EmptyText());
@@ -1496,18 +1413,9 @@ void DictionaryPanel::PostQuery(size_t offset)
     const bool user_entries = kind_ == Kind::Dictionary && lastQuery_.empty();
     if (user_entries)
         data["scope"] = "user";
-    else if (kind_ == Kind::Dictionary && dictionary_ == "english")
-        data["word"] = Narrow(lastQuery_);
     else
         data["code"] = Narrow(lastQuery_);
-    if (ExactMatch())
-        data["match"] = "exact";
     Post("query", std::move(data));
-}
-
-bool DictionaryPanel::ExactMatch() const
-{
-    return match_ && match_->GetValue() == "exact";
 }
 
 void DictionaryPanel::RefreshQuery(const std::string &action)
@@ -1553,9 +1461,6 @@ void DictionaryPanel::DeleteSelected()
             continue;
         const Entry &data = rows_[index];
         Json entry = {{"code", data.code}, {"word", data.word}};
-        // 英文词库的删除按「单词 + 显示内容」定位，显示内容留空时用单词本身。
-        if (dictionary_ == "english")
-            entry["display"] = data.display.empty() ? data.word : data.display;
         entries.push_back(std::move(entry));
     }
     if (entries.empty())
@@ -1563,7 +1468,7 @@ void DictionaryPanel::DeleteSelected()
     const std::string target = dictionary_;
     const std::wstring count = std::to_wstring(entries.size());
     const std::wstring message =
-        std::wstring(L"确定删除选中的 ") + count + (kind_ == Kind::Quick ? L" 条快捷短语吗？" : L" 条词条吗？");
+        std::wstring(L"确定删除选中的 ") + count + L" 条词条吗？";
     context_.host.Confirm(message, [this, entries, target](bool confirmed) {
         if (!confirmed || !deletingRequestId_.empty())
             return;
@@ -1644,33 +1549,17 @@ void DictionaryPanel::OpenDialog(const Entry *row)
     editingExisting_ = row != nullptr;
     editing_ = row ? std::optional<Entry>(*row) : std::nullopt;
     editingDictionary_ = dictionary_;
-    const bool english = dictionary_ == "english";
-    const bool quick = kind_ == Kind::Quick;
-    std::wstring title;
-    if (quick)
-        title = row ? L"编辑快捷短语" : L"新增快捷短语";
-    else
-        title = row ? L"编辑词条" : L"新增词条";
+    const std::wstring title = row ? L"编辑词条" : L"新增词条";
     // Labels inherit the dialog's 14px, and so do the inputs (font: inherit).
     dialogCode_ = std::make_shared<DictInput>(kFontBody, L"");
     dialogWord_ = std::make_shared<DictInput>(kFontBody, L"");
     dialogWeight_ = std::make_shared<DictInput>(kFontBody, L"");
-    if (quick)
-        dialogWord_->SetMultiline(true);
-    std::wstring codeLabel = L"编码";
-    std::wstring wordLabel = quick ? L"快捷短语（Enter 换行，Ctrl+Enter 保存）" : L"词条";
-    if (!quick)
-    {
-        codeLabel = english                                           ? L"单词"
-                    : dictionary_ == "quanpin" || kind_ == Kind::Seed ? L"全拼"
-                    : dictionary_ == "latin"                          ? L"读音（留空自动注音）"
-                                                                      : L"五笔编码";
-        wordLabel = english ? L"显示内容" : L"词条";
-    }
+    const std::wstring codeLabel = dictionary_ == "latin" ? L"读音（留空自动注音）" : L"全拼";
+    const std::wstring wordLabel = L"词条";
     if (row)
     {
-        dialogCode_->SetText(Widen(english ? row->word : row->code));
-        dialogWord_->SetText(Widen(english ? (row->display.empty() ? row->word : row->display) : row->word));
+        dialogCode_->SetText(Widen(row->code));
+        dialogWord_->SetText(Widen(row->word));
         dialogWeight_->SetText(row->hasWeight ? std::to_wstring(row->weight) : L"10");
     }
     else
@@ -1708,41 +1597,21 @@ void DictionaryPanel::SaveDialog()
     if (!dialogOpen_)
         return;
     const std::wstring code = Trim(dialogCode_->GetText());
-    // 快捷短语保留首尾换行：模板类短语常以空行结尾（#826），Trim 会把它们吃掉。
-    const std::wstring word = kind_ == Kind::Quick ? dialogWord_->GetText() : Trim(dialogWord_->GetText());
+    const std::wstring word = Trim(dialogWord_->GetText());
     const auto weight = ParseWeight(dialogWeight_->GetText());
-    if (kind_ == Kind::Quick && word.size() > 199)
-    {
-        context_.host.ShowToast(L"快捷短语不能超过 199 个 wchar 字符", false);
-        return;
-    }
     // Number('abc') is NaN, which the page posts and the host contract rejects.
     if (!weight)
         return;
     const std::string action = editingExisting_ ? "update" : "create";
     Json data;
     data["dictionary"] = editingDictionary_;
-    if (editingDictionary_ == "english")
+    data["code"] = Narrow(code);
+    data["word"] = Narrow(word);
+    data["weight"] = *weight;
+    if (editing_)
     {
-        data["word"] = Narrow(code);
-        data["display"] = Narrow(word);
-        data["weight"] = *weight;
-        if (editing_)
-        {
-            data["oldWord"] = editing_->word;
-            data["oldDisplay"] = editing_->display.empty() ? editing_->word : editing_->display;
-        }
-    }
-    else
-    {
-        data["code"] = Narrow(code);
-        data["word"] = Narrow(word);
-        data["weight"] = *weight;
-        if (editing_)
-        {
-            data["oldCode"] = editing_->code;
-            data["oldWord"] = editing_->word;
-        }
+        data["oldCode"] = editing_->code;
+        data["oldWord"] = editing_->word;
     }
     Post(action, std::move(data));
 }
@@ -1752,24 +1621,18 @@ std::wstring DictionaryPanel::EmptyText() const
     if (kind_ == Kind::Seed)
         return sourceId_.empty() ? L"还没有导入种子词库" : L"这个词库没有词条";
     if (!lastQuery_.empty())
-        return kind_ == Kind::Quick ? L"没有找到快捷短语" : L"没有找到词条";
-    return kind_ == Kind::Quick ? L"还没有快捷短语，可用「新增短语」添加" : L"还没有添加过词条，可用「新增词条」添加";
+        return L"没有找到词条";
+    return L"还没有添加过词条，可用「新增词条」添加";
 }
 
 void DictionaryPanel::RenderRows()
 {
     std::vector<std::array<std::wstring, 3>> cells;
     cells.reserve(rows_.size());
-    const bool english = kind_ == Kind::Dictionary && dictionary_ == "english";
     for (const Entry &row : rows_)
     {
         const std::wstring weight = std::to_wstring(row.weight);
-        if (english)
-            cells.push_back({Widen(row.word), Widen(row.display.empty() ? row.word : row.display), weight});
-        else if (kind_ == Kind::Quick)
-            cells.push_back({Widen(row.code), FanyImeIpc::QuickPhraseDisplayText(Widen(row.word)), weight});
-        else
-            cells.push_back({Widen(row.code), Widen(row.word), weight});
+        cells.push_back({Widen(row.code), Widen(row.word), weight});
     }
     if (cells.empty())
         body_->SetEmpty(EmptyText());
@@ -1874,9 +1737,6 @@ void DictionaryPanel::OnResponse(const Json &message)
                 row.weight = item["weight"].get<int64_t>();
                 row.hasWeight = true;
             }
-            // Quick phrases without a code or weight are not shown (tools-settings.ts).
-            if (kind_ == Kind::Quick && (!item.contains("code") || !row.hasWeight))
-                continue;
             rows_.push_back(std::move(row));
         }
         RenderRows();
@@ -1887,16 +1747,6 @@ void DictionaryPanel::OnResponse(const Json &message)
         // 响应回来时已经换过词库的不能跟着清：新页面的勾选跟这批删除没关系。
         if (context.action == "deleteMany" && context.dictionary == dictionary_)
             body_->ClearSelection();
-        if (kind_ == Kind::Quick)
-        {
-            if (dialogOpen_)
-            {
-                dialogOpen_ = false;
-                context_.host.CloseModal();
-            }
-            RefreshQuery(context.action);
-            return;
-        }
         const bool fromDialog = context.action == "create" || context.action == "update";
         if (fromDialog && context.dictionary == editingDictionary_ && dialogOpen_)
         {

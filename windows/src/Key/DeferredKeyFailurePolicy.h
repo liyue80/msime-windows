@@ -48,23 +48,12 @@ enum class DeferredKeyFailureKind
     Transport,
 };
 
-inline DeferredKeyFailureKind ResolveDeferredKeyFailure(DeferredKeyFailureReason reason, bool offlineLaneActive,
-                                                        bool serverModeMayHaveChanged = false)
+inline DeferredKeyFailureKind ResolveDeferredKeyFailure(DeferredKeyFailureReason reason, bool offlineLaneActive)
 {
     if (reason == DeferredKeyFailureReason::ProjectionInvalidated)
     {
         // Nothing to undo on either side; only the queue behind it is wrong.
         return offlineLaneActive ? DeferredKeyFailureKind::Offline : DeferredKeyFailureKind::Resync;
-    }
-    // The Server changes language before answering a cycle. If that reply is
-    // not applied, for any reason including a newer focus token or composition
-    // epoch, clearing composition on the same token cannot restore the native
-    // mode the Server already switched to (and the requester is left out of the
-    // InputModeChanged broadcast): reconnect and receive a fresh snapshot. A
-    // focus change is handled by the caller; activation re-sends the language.
-    if (serverModeMayHaveChanged && !offlineLaneActive)
-    {
-        return DeferredKeyFailureKind::Transport;
     }
     switch (reason)
     {

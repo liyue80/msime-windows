@@ -48,8 +48,6 @@ extern const GUID MetasequoiaIMEGuidImeModePreserveKey03 = {
     0xb7e4f2a1, 0x9c3d, 0x4e8f, {0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x07, 0x18}};
 
 // {D625C0B1-5A8F-4CC4-9C65-6C536BFF2D91}
-extern const GUID MetasequoiaIMEGuidEnglishInputModePreserveKey = {
-    0xd625c0b1, 0x5a8f, 0x4cc4, {0x9c, 0x65, 0x6c, 0x53, 0x6b, 0xff, 0x2d, 0x91}};
 
 // {4393748A-89DC-485C-A7F7-5FA232CEC70B}
 extern const GUID MetasequoiaIMEGuidDoubleSingleBytePreserveKey = {
@@ -69,22 +67,6 @@ extern const GUID MetasequoiaIMEGuidCompartmentDoubleSingleByte = {
 // {58DA9E0F-88B2-426F-91C8-802C9B4D9115}
 extern const GUID MetasequoiaIMEGuidCompartmentPunctuation = {
     0x58da9e0f, 0x88b2, 0x426f, {0x91, 0xc8, 0x80, 0x2c, 0x9b, 0x4d, 0x91, 0x15}};
-
-//---------------------------------------------------------------------
-// LanguageBars
-//---------------------------------------------------------------------
-
-// {94B8FD94-E918-4667-93BE-57A49D35B02D}
-extern const GUID MetasequoiaIMEGuidLangBarIMEMode = {
-    0x94b8fd94, 0xe918, 0x4667, {0x93, 0xbe, 0x57, 0xa4, 0x9d, 0x35, 0xb0, 0x2d}};
-
-// {3E044725-9617-402E-B113-9865AD9B4F8E}
-extern const GUID MetasequoiaIMEGuidLangBarDoubleSingleByte = {
-    0x3e044725, 0x9617, 0x402e, {0xb1, 0x13, 0x98, 0x65, 0xad, 0x9b, 0x4f, 0x8e}};
-
-// {596E7EE3-B629-4895-A5B0-C60A82B47A04}
-extern const GUID MetasequoiaIMEGuidLangBarPunctuation = {
-    0x596e7ee3, 0xb629, 0x4895, {0xa5, 0xb0, 0xc6, 0x0a, 0x82, 0xb4, 0x7a, 0x04}};
 
 // {688746FF-BAF2-4153-93ED-96943436422F}
 extern const GUID MetasequoiaIMEGuidDisplayAttributeInput = {
@@ -119,24 +101,11 @@ extern const WCHAR StringDelimiter = L'\"';
 extern const WCHAR ImeModeDescription[] = L"Chinese/English input (Shift)";
 extern const WCHAR ImeModeDescription02[] = L"Chinese/English input (Ctrl+Alt+Space)";
 extern const WCHAR ImeModeDescription03[] = L"Chinese/English input (Ctrl)";
-extern const WCHAR EnglishInputModeDescription[] = L"English candidate input";
-extern const int ImeModeOnIcoIndex = IME_MODE_ON_ICON_INDEX;
-extern const int ImeModeOffIcoIndex = IME_MODE_OFF_ICON_INDEX;
 
 extern const WCHAR DoubleSingleByteDescription[] = L"Double/Single byte";
-extern const int DoubleSingleByteOnIcoIndex = IME_DOUBLE_ON_INDEX;
-extern const int DoubleSingleByteOffIcoIndex = IME_DOUBLE_OFF_INDEX;
 
 extern const WCHAR PunctuationDescription[] = L"Chinese/English punctuation";
-extern const int PunctuationOnIcoIndex = IME_PUNCTUATION_ON_INDEX;
-extern const int PunctuationOffIcoIndex = IME_PUNCTUATION_OFF_INDEX;
 
-//---------------------------------------------------------------------
-// defined item in setting file table [LanguageBar] section
-//---------------------------------------------------------------------
-extern const WCHAR LangbarImeModeDescription[] = L"Conversion mode";
-extern const WCHAR LangbarDoubleSingleByteDescription[] = L"Character width";
-extern const WCHAR LangbarPunctuationDescription[] = L"Punctuation";
 
 //---------------------------------------------------------------------
 // defined full width characters for Double/Single byte conversion

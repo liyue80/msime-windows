@@ -1,4 +1,4 @@
-// CandidateList: a vertical or horizontal list of candidates with labels, annotations and translations,
+// CandidateList: a vertical or horizontal list of candidates with labels and annotations,
 // plus its text-metric cache.
 #include "msimeui/Controls.h"
 
@@ -241,8 +241,8 @@ std::wstring TextCacheKey(wchar_t kind, const std::wstring &text, std::initializ
     return key;
 }
 
-// Enough for several pages of candidates with labels, annotations and
-// translations; past it the cache simply starts over.
+// Enough for several pages of candidates with labels and annotations; past it
+// the cache simply starts over.
 constexpr size_t kMaxTextMetricEntries = 2048;
 // Layouts hold shaped glyph runs, so far fewer are kept: a few pages' worth.
 constexpr size_t kMaxTextLayoutEntries = 256;
@@ -401,7 +401,7 @@ CandidateList::ItemGeometry CandidateList::MeasureItem(size_t index, float width
     const float textW = std::min(std::max(EstimateTextWidth(item.text, appearance_.fontSize), 8.0f), contentWidth);
     if (appearance_.uniformRowHeight && orientation_ == Orientation::Vertical)
     {
-        // 定高行：文字、辅助码、翻译都排在同一行里，行高不看内容；放不下的部分在行内裁掉。
+        // 定高行：文字、辅助码都排在同一行里，行高不看内容；放不下的部分在行内裁掉。
         const float rowH = UniformRowHeight();
         geometry.label = {labelX, 0.0f, labelW, rowH};
         geometry.text = {textX, 0.0f, textW, rowH};
@@ -413,14 +413,6 @@ CandidateList::ItemGeometry CandidateList::MeasureItem(size_t index, float width
             geometry.annotation = {textX + lineEnd + 4.0f, 0.0f, annotationW, rowH};
             lineEnd += 4.0f + annotationW;
         }
-        if (!item.translation.empty())
-        {
-            const float fontSize = appearance_.fontSize * 0.78f;
-            const float gap = appearance_.fontSize * 0.65f;
-            const float translationW =
-                std::min(EstimateTextWidth(item.translation, fontSize), std::max(contentWidth - lineEnd - gap, 0.0f));
-            geometry.translation = {textX + lineEnd + gap, 0.0f, translationW, rowH};
-        }
         geometry.bounds = {0.0f, 0.0f, width, rowH};
         return geometry;
     }
@@ -430,11 +422,11 @@ CandidateList::ItemGeometry CandidateList::MeasureItem(size_t index, float width
     float height = textH;
     float lineEnd = textW;
     // height 末尾属于行底内边距的部分：只有单行高度（itemHeight）里才含这段内边距，
-    // 换到下方的辅助码和翻译从它上面开始排，排完再把它补回最后一行下面。
+    // 换到下方的辅助码从它上面开始排，排完再把它补回最后一行下面。
     const float padBottom = std::clamp(appearance_.contentPadBottom, 0.0f, appearance_.itemHeight * 0.5f);
     float padBelow = textH > appearance_.itemHeight ? 0.0f : padBottom;
 
-    // 短字段保持原有并排方式；空间不足时让辅助码和翻译完整换行。
+    // 短字段保持原有并排方式；空间不足时让辅助码完整换行。
     if (!item.annotation.empty())
     {
         const float annotationW =
@@ -450,24 +442,6 @@ CandidateList::ItemGeometry CandidateList::MeasureItem(size_t index, float width
             padBelow = annotationH > appearance_.itemHeight ? 0.0f : padBottom;
         }
         lineEnd = geometry.annotation.x - textX + annotationW;
-    }
-    if (!item.translation.empty())
-    {
-        const float fontSize = appearance_.fontSize * 0.78f;
-        const float gap = appearance_.fontSize * 0.65f;
-        const float naturalTranslationWidth = EstimateTextWidth(item.translation, fontSize);
-        const float translationW = std::min(naturalTranslationWidth, contentWidth);
-        const bool inlineTranslation = orientation_ == Orientation::Vertical && geometry.annotation.y == 0.0f &&
-                                       lineEnd + gap + translationW <= contentWidth;
-        const float translationH =
-            inlineTranslation
-                ? textH
-                : (naturalTranslationWidth <= contentWidth
-                       ? fontSize * 1.25f
-                       : std::max(fontSize * 1.25f, MeasureTextHeight(item.translation, fontSize, translationW)));
-        geometry.translation = {textX + (inlineTranslation ? lineEnd + gap : 0.0f),
-                                inlineTranslation ? 0.0f : height - padBelow, translationW, translationH};
-        height = std::max(height, geometry.translation.y + translationH + (inlineTranslation ? 0.0f : padBelow));
     }
     geometry.bounds = {0.0f, 0.0f, width, height};
     return geometry;
@@ -543,11 +517,7 @@ SizeF CandidateList::Measure(const SizeF &availableSize)
         const float textSlack = !appearance_.fitContent ? 6.0f : (item.annotation.empty() ? 0.0f : 4.0f);
         const float textWidth = EstimateTextWidth(item.text, appearance_.fontSize) + textSlack +
                                 EstimateTextWidth(item.annotation, appearance_.annotationFontSize);
-        const float translationWidth = EstimateTextWidth(item.translation, appearance_.fontSize * 0.78f);
-        const float contentWidth =
-            horizontal
-                ? std::max(textWidth, translationWidth)
-                : textWidth + (item.translation.empty() ? 0.0f : appearance_.fontSize * 0.65f + translationWidth);
+        const float contentWidth = textWidth;
         float width = appearance_.contentPadLeft + appearance_.textPadLeft +
                       std::max(EstimateTextWidth(item.label, appearance_.labelFontSize), 9.0f) + appearance_.labelGap +
                       contentWidth + appearance_.contentPadRight;
@@ -672,7 +642,6 @@ void CandidateList::Render(DeviceResources &deviceResources)
             }
         }
 
-        const float translationFontSize = appearance_.fontSize * 0.78f;
         const auto &geometry = itemGeometry_[index];
         const auto absolute = [&](RectF rect) {
             rect.x += itemRect.x;
@@ -682,7 +651,6 @@ void CandidateList::Render(DeviceResources &deviceResources)
         const RectF labelRect = absolute(geometry.label);
         const RectF textRect = absolute(geometry.text);
         const RectF annotationRect = absolute(geometry.annotation);
-        const RectF translationRect = absolute(geometry.translation);
 
         const Item &item = items_[index];
         const ComPtr<IDWriteTextLayout> labelLayout =
@@ -691,8 +659,6 @@ void CandidateList::Render(DeviceResources &deviceResources)
             TextLayoutFor(factory, fontFamily, item.text, appearance_.fontSize, textRect);
         const ComPtr<IDWriteTextLayout> annotationLayout =
             TextLayoutFor(factory, fontFamily, item.annotation, appearance_.annotationFontSize, annotationRect);
-        const ComPtr<IDWriteTextLayout> translationLayout =
-            TextLayoutFor(factory, fontFamily, item.translation, translationFontSize, translationRect);
 
         const bool highlighted = selected || pressed;
         const D2D1_COLOR_F &labelColor = highlighted && appearance_.rowLabelSelected.a > 0.001f
@@ -702,46 +668,12 @@ void CandidateList::Render(DeviceResources &deviceResources)
             highlighted && appearance_.rowTextSelected.a > 0.001f ? appearance_.rowTextSelected : appearance_.textColor;
         ID2D1SolidColorBrush *labelBrush = deviceResources.GetSolidColorBrush(labelColor);
         ID2D1SolidColorBrush *textBrush = deviceResources.GetSolidColorBrush(textColor);
-        // 辅助码与翻译在 CSS 里都是 .text 的子节点（.cand-content / .cand-translation），
-        // 颜色继承自 .text，选中行的 `.first .text { color: ... }` 会一并覆盖它们。
-        // D2D 端分开绘制，所以这里显式跟随选中行文字色，translation 再乘 CSS 的 opacity .62。
+        // 辅助码在 CSS 里是 .text 的子节点，颜色继承自 .text，选中行的
+        // `.first .text { color: ... }` 会一并覆盖它。
         const D2D1_COLOR_F &annotationColor = highlighted && appearance_.rowTextSelected.a > 0.001f
                                                   ? appearance_.rowTextSelected
                                                   : appearance_.annotationColor;
         ID2D1SolidColorBrush *annotationBrush = deviceResources.GetSolidColorBrush(annotationColor);
-        D2D1_COLOR_F translationColor = highlighted && appearance_.rowTranslationSelected.a > 0.001f
-                                            ? appearance_.rowTranslationSelected
-                                            : appearance_.translationColor;
-        if (translationColor.a <= 0.001f)
-        {
-            translationColor = annotationColor;
-            translationColor.a *= 0.62f;
-        }
-        ID2D1SolidColorBrush *translationBrush = deviceResources.GetSolidColorBrush(translationColor);
-        if (translationLayout)
-        {
-            // 布局按文本缓存、各行共用，所以每次绘制都先清掉上一次留下的分段画刷。
-            translationLayout->SetDrawingEffect(nullptr, {0, static_cast<UINT32>(item.translation.size())});
-        }
-        if (translationLayout && !item.translationRuns.empty())
-        {
-            // 选中行先看选中专用色，再看普通色，都没有就与本行翻译同色，对应 CSS 里
-            // .first .cand-pos → .cand-pos → 继承 .cand-translation。
-            const auto runColor = [&](const D2D1_COLOR_F &selectedColor, const D2D1_COLOR_F &normalColor) {
-                if (highlighted && selectedColor.a > 0.001f)
-                    return selectedColor;
-                return normalColor.a > 0.001f ? normalColor : translationColor;
-            };
-            ID2D1SolidColorBrush *secondaryBrush = deviceResources.GetSolidColorBrush(
-                runColor(appearance_.rowTranslationSecondarySelected, appearance_.translationSecondaryColor));
-            ID2D1SolidColorBrush *delimiterBrush = deviceResources.GetSolidColorBrush(
-                runColor(appearance_.rowTranslationDelimiterSelected, appearance_.translationDelimiterColor));
-            for (const TextRun &run : item.translationRuns)
-            {
-                translationLayout->SetDrawingEffect(
-                    run.role == TextRunRole::Delimiter ? delimiterBrush : secondaryBrush, {run.start, run.length});
-            }
-        }
         if (labelLayout && labelBrush)
         {
             target->DrawTextLayout(
@@ -759,12 +691,6 @@ void CandidateList::Render(DeviceResources &deviceResources)
             target->DrawTextLayout(SnapTextOriginToPixelGrid(target, annotationLayout.Get(),
                                                              D2D1::Point2F(annotationRect.x, annotationRect.y)),
                                    annotationLayout.Get(), annotationBrush, kColorClipTextOptions);
-        }
-        if (translationLayout && translationBrush)
-        {
-            target->DrawTextLayout(SnapTextOriginToPixelGrid(target, translationLayout.Get(),
-                                                             D2D1::Point2F(translationRect.x, translationRect.y)),
-                                   translationLayout.Get(), translationBrush, kColorClipTextOptions);
         }
     }
 }

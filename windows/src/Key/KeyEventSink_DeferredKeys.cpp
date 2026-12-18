@@ -125,10 +125,8 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
     case FUNCTION_MOVE_RIGHT_SEGMENT:
     case FUNCTION_MOVE_LEFT_CANDIDATE:
     case FUNCTION_MOVE_RIGHT_CANDIDATE:
-    case FUNCTION_SERVER_COMPOSITION_REWRITE:
         // How much one unit covers is Server-owned, as is whether a candidate
-        // arrow moves the highlight or the caret (or how the direct helpcode end
-        // trigger rewrites the spelling), so the future raw and caret
+        // arrow moves the highlight or the caret, so the future raw and caret
         // cannot be predicted here. Invalidate the projection instead of
         // advancing it by one character; the next key re-reads the real
         // composition.
@@ -404,16 +402,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         keyState->Function = FUNCTION_TOGGLE_CHARACTER_SET;
         return true;
     }
-    if (projectedImeOpen && !_serverUnavailableFallbackActive && !_IsKeyboardDisabled() &&
-        IsEnglishInputModeToggle(*classifiedCode, capturedModifiers))
-    {
-        keyState->Category = CATEGORY_COMPOSING;
-        keyState->Function = FUNCTION_TOGGLE_ENGLISH_CANDIDATES;
-        return true;
-    }
 
-    // 同上：译文上屏（Ctrl+Enter 高亮那条、Ctrl+数字指定序号那条）也要在这条 Ctrl/Alt 拦截之前
-    // 分类，否则这颗键会被交还给应用。
     const bool projectedCandidateActive =
         _deferredKeyProjectionValid ? _deferredProjectedCandidateActive : (_candidateMode == CANDIDATE_ORIGINAL);
     const bool projectedInputActive = _deferredKeyProjectionValid
@@ -421,9 +410,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
                                           : _pCompositionProcessorEngine->GetVirtualKeyLength() > 0;
     // DR Dict 查高亮候选（Ctrl+Shift+Enter）同理，与同步分类器一致。
     if (projectedImeOpen && !_IsKeyboardDisabled() &&
-        ((projectedCandidateActive && (IsTranslationCommitShortcut(*classifiedCode, capturedModifiers) ||
-                                       IsTranslationDigitShortcut(*classifiedCode, capturedModifiers))) ||
-         (!_serverUnavailableFallbackActive && projectedCandidateActive &&
+        ((! _serverUnavailableFallbackActive && projectedCandidateActive &&
           IsDictionaryCandidateLookupShortcut(*classifiedCode, capturedModifiers)) ||
          (!_serverUnavailableFallbackActive && projectedInputActive &&
           IsPinyinCommitShortcut(*classifiedCode, capturedModifiers))))
@@ -639,9 +626,7 @@ bool CMetasequoiaIME::_QueueDeferredKeyDown(_In_ ITfContext *pContext, WPARAM wP
                                             bool scheduleDrain)
 {
     // Repeats are owned but do not enqueue another global configuration toggle.
-    if ((keyState.Function == FUNCTION_TOGGLE_CHARACTER_SET ||
-         keyState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES) &&
-        (lParam & 0x40000000) != 0)
+    if (keyState.Function == FUNCTION_TOGGLE_CHARACTER_SET && (lParam & 0x40000000) != 0)
         return true;
     if (pContext == nullptr || !_DeferredKeyQueueHasCapacity())
     {
@@ -870,8 +855,7 @@ void CMetasequoiaIME::_FailDeferredKey(uint64_t replayToken, DeferredKeyFailureR
     {
         return;
     }
-    DeferredKeyFailureKind kind = ResolveDeferredKeyFailure(
-        reason, _serverUnavailableFallbackActive, _deferredKeyInFlight.keyState.Function == FUNCTION_CYCLE_INPUT_MODE);
+    DeferredKeyFailureKind kind = ResolveDeferredKeyFailure(reason, _serverUnavailableFallbackActive);
     if (_deferredKeyInFlight.focusGeneration != _deferredKeyFocusGeneration)
     {
         // A focus change already discarded everything this key belonged to.
@@ -1016,18 +1000,6 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
     if (_serverUnavailableFallbackActive)
     {
         _KEYSTROKE_STATE offlineState = key.keyState;
-        // The English-candidate toggle cannot switch Server modes offline;
-        // it only clears the local composition.
-        if (offlineState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES)
-            offlineState.Function = FUNCTION_CANCEL;
-        if (offlineState.Function == FUNCTION_CYCLE_INPUT_MODE)
-        {
-            // Its tail was classified for the projected destination. The
-            // cycle cannot run offline, so discard that tail through the
-            // normal offline failure path while preserving local raw input.
-            _FailDeferredKey(replayToken, DeferredKeyFailureReason::HostEditRejected);
-            return;
-        }
         if (offlineState.Function == FUNCTION_TOGGLE_CHARACTER_SET)
         {
             _CompleteDeferredKeyReplay(replayToken);
@@ -1045,10 +1017,7 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
             // raw text already held by the TSF composition.
             offlineState.Function = FUNCTION_FINALIZE_TEXTSTORE;
             break;
-        case FUNCTION_SERVER_COMPOSITION_REWRITE:
-            // Nothing can rewrite the spelling offline: Backspace deletes one
-            // character, a paging helpcode letter is typed as itself, a guide key
-            // commits the raw text like the other Server keys.
+                // Nothing can rewrite the spelling offline: Backspace deletes one
             offlineState.Function = key.wParam == VK_BACK                    ? FUNCTION_BACKSPACE
                                     : key.wParam >= 'A' && key.wParam <= 'Z' ? FUNCTION_INPUT
                                                                              : FUNCTION_FINALIZE_TEXTSTORE;

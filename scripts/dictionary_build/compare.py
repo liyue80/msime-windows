@@ -14,9 +14,7 @@ from pathlib import Path
 from . import inputs
 
 REPOSITORY = "metasequoiaime/msime-dictionary"
-ASSETS = ("msime-pinyin.db", "msime-wubi.db", "msime-english.db", "msime-others.db", "msime-japanese.dat",
-          "msime-mozc_dictionary_oss_README.txt", "msime-mozc_LICENSE.txt", "msime-scowl_Copyright.txt",
-          "msime-dictionary-manifest.json")
+ASSETS = ("msime-pinyin.db", "msime-others.db", "msime-dictionary-manifest.json")
 
 
 def fetch_release(tag: str, cache: Path) -> tuple[Path, dict]:
@@ -47,7 +45,7 @@ def _rows(connection: sqlite3.Connection, schema: str, table: str, order: str) -
 
 
 def _compare_tables(built: Path, release: Path, tables: list[tuple[str, str]], problems: list[str]) -> int:
-    """tables 是 (表名, 排序方式)：有 rowid 的表按 rowid（行序也算内容，五笔同权重按 rowid 排），WITHOUT ROWID 表按主键。"""
+    """tables 是 (表名, 排序方式)：有 rowid 的表按 rowid（行序也算内容），WITHOUT ROWID 表按主键。"""
     checked = 0
     with closing(sqlite3.connect(f"file:{built}?mode=ro", uri=True)) as connection:
         connection.execute("ATTACH DATABASE ? AS release", (str(release),))
@@ -85,24 +83,8 @@ def compare(built: Path, tag: str, cache: Path, checkout_commit: str, msime_comm
         quanpin = [row[0] for row in pinyin.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'tbl#_%' ESCAPE '#' ORDER BY name")]
     checked = _compare_tables(built / "msime.db", release / "msime-pinyin.db",
                               [(table, "rowid") for table in quanpin], problems)
-    # quick_parases 不比：本地构建有意不带 Release 里的内置快捷短语。
-    checked += _compare_tables(built / "msime.db", release / "msime-wubi.db", [("wubi86", "rowid")], problems)
-    checked += _compare_tables(built / "english.db", release / "msime-english.db",
-                               [("english_words", "word, display"), ("en_zh_glosses", "english"),
-                                ("zh_en_glosses", "chinese"), ("source_notices", "source")], problems)
     checked += _compare_tables(built / "others.db", release / "msime-others.db",
-                               [("emoji", "emoji"), ("emoji_pinyin", "key, emoji"), ("kaomoji", "pinyin, jianpin, kaomoji"),
-                                ("kaomoji_catalog", "kaomoji"), ("symbol_catalog", "symbol, category")], problems)
-    with closing(sqlite3.connect(f"file:{built / 'english.db'}?mode=ro", uri=True)) as ours, \
-            closing(sqlite3.connect(f"file:{release / 'msime-english.db'}?mode=ro", uri=True)) as theirs:
-        if ours.execute("PRAGMA user_version").fetchone() != theirs.execute("PRAGMA user_version").fetchone():
-            problems.append("english.db: user_version 不同")
-    for ours, theirs in (("dict_japanese.dat", "msime-japanese.dat"),
-                         ("mozc_dictionary_oss_README.txt", "msime-mozc_dictionary_oss_README.txt"),
-                         ("mozc_LICENSE.txt", "msime-mozc_LICENSE.txt"),
-                         ("scowl_Copyright.txt", "msime-scowl_Copyright.txt")):
-        checked += 1
-        if inputs.sha256(built / ours) != inputs.sha256(release / theirs):
-            problems.append(f"{ours} 与 {tag}/{theirs} 字节不同")
+                               [("emoji", "emoji"), ("kaomoji_catalog", "kaomoji"),
+                                ("symbol_catalog", "symbol, category")], problems)
     print(f"对比 {tag}：检查了 {checked} 项，{len(problems)} 项不一致")
     return problems

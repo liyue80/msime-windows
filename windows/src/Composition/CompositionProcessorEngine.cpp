@@ -5,7 +5,6 @@
 #include "Globals.h"
 #include "FanyDefines.h"
 #include "Compartment.h"
-#include "LanguageBar.h"
 #include "RegKey.h"
 #include "define.h"
 #include <msctf.h>
@@ -106,9 +105,6 @@ CCompositionProcessorEngine::CCompositionProcessorEngine(_In_ CMetasequoiaIME *p
     _guidProfile = GUID_NULL;
     _tfClientId = TF_CLIENTID_NULL;
 
-    _pLanguageBar_IMEMode = nullptr;
-    _pLanguageBar_DoubleSingleByte = nullptr;
-    _pLanguageBar_Punctuation = nullptr;
 
     _pCompartmentConversion = nullptr;
     _pCompartmentKeyboardOpenEventSink = nullptr;
@@ -146,25 +142,6 @@ CCompositionProcessorEngine::CCompositionProcessorEngine(_In_ CMetasequoiaIME *p
 
 CCompositionProcessorEngine::~CCompositionProcessorEngine()
 {
-    if (_pLanguageBar_IMEMode)
-    {
-        _pLanguageBar_IMEMode->CleanUp();
-        _pLanguageBar_IMEMode->Release();
-        _pLanguageBar_IMEMode = nullptr;
-    }
-    if (_pLanguageBar_DoubleSingleByte)
-    {
-        _pLanguageBar_DoubleSingleByte->CleanUp();
-        _pLanguageBar_DoubleSingleByte->Release();
-        _pLanguageBar_DoubleSingleByte = nullptr;
-    }
-    if (_pLanguageBar_Punctuation)
-    {
-        _pLanguageBar_Punctuation->CleanUp();
-        _pLanguageBar_Punctuation->Release();
-        _pLanguageBar_Punctuation = nullptr;
-    }
-
     if (_pCompartmentConversion)
     {
         delete _pCompartmentConversion;
@@ -246,7 +223,6 @@ BOOL CCompositionProcessorEngine::SetupLanguageProfile(LANGID langid, REFGUID gu
     SetupPreserved(pThreadMgr, tfClientId);
     InitializeMetasequoiaIMECompartment(pThreadMgr, tfClientId);
     SetupPunctuationPair();
-    SetupLanguageBar(pThreadMgr, tfClientId, isSecureMode);
     SetupKeystroke();
     SetupConfiguration();
 
@@ -555,114 +531,6 @@ void CCompositionProcessorEngine::SetupConfiguration()
 
 //+---------------------------------------------------------------------------
 //
-// SetupLanguageBar
-//
-//----------------------------------------------------------------------------
-
-void CCompositionProcessorEngine::SetupLanguageBar(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
-                                                   BOOL isSecureMode)
-{
-    // Taskbar language-bar buttons are optional per the [language_bar] config; a hidden button is never
-    // registered with ITfLangBarItemMgr and therefore never shown next to the input indicator. The master
-    // `enabled` flag hides every button at once, and each per-button flag hides only its own button.
-    const FanyUtils::LanguageBarVisibility langBar = FanyUtils::ReadConfiguredLanguageBarVisibility();
-
-    DWORD dwEnable = 1;
-    CreateLanguageBarButton(dwEnable, GUID_LBI_INPUTMODE, Global::LangbarImeModeDescription, Global::ImeModeDescription,
-                            Global::ImeModeOnIcoIndex, Global::ImeModeOffIcoIndex, &_pLanguageBar_IMEMode,
-                            isSecureMode);
-    CreateLanguageBarButton(dwEnable, Global::MetasequoiaIMEGuidLangBarDoubleSingleByte,
-                            Global::LangbarDoubleSingleByteDescription, Global::DoubleSingleByteDescription,
-                            Global::DoubleSingleByteOnIcoIndex, Global::DoubleSingleByteOffIcoIndex,
-                            &_pLanguageBar_DoubleSingleByte, isSecureMode);
-    CreateLanguageBarButton(dwEnable, Global::MetasequoiaIMEGuidLangBarPunctuation,
-                            Global::LangbarPunctuationDescription, Global::PunctuationDescription,
-                            Global::PunctuationOnIcoIndex, Global::PunctuationOffIcoIndex, &_pLanguageBar_Punctuation,
-                            isSecureMode);
-
-    InitLanguageBar(_pLanguageBar_IMEMode, pThreadMgr, tfClientId, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE,
-                    langBar.enabled && langBar.ime_mode);
-    InitLanguageBar(_pLanguageBar_DoubleSingleByte, pThreadMgr, tfClientId,
-                    Global::MetasequoiaIMEGuidCompartmentDoubleSingleByte,
-                    langBar.enabled && langBar.double_single_byte);
-    InitLanguageBar(_pLanguageBar_Punctuation, pThreadMgr, tfClientId, Global::MetasequoiaIMEGuidCompartmentPunctuation,
-                    langBar.enabled && langBar.punctuation);
-
-    _pCompartmentConversion =
-        new (std::nothrow) CCompartment(pThreadMgr, tfClientId, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
-    _pCompartmentKeyboardOpenEventSink = new (std::nothrow) CCompartmentEventSink(CompartmentCallback, this);
-    _pCompartmentConversionEventSink = new (std::nothrow) CCompartmentEventSink(CompartmentCallback, this);
-    _pCompartmentDoubleSingleByteEventSink = new (std::nothrow) CCompartmentEventSink(CompartmentCallback, this);
-    _pCompartmentPunctuationEventSink = new (std::nothrow) CCompartmentEventSink(CompartmentCallback, this);
-
-    if (_pCompartmentKeyboardOpenEventSink)
-    {
-        _pCompartmentKeyboardOpenEventSink->_Advise(pThreadMgr, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
-    }
-    if (_pCompartmentConversionEventSink)
-    {
-        _pCompartmentConversionEventSink->_Advise(pThreadMgr, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
-    }
-    if (_pCompartmentDoubleSingleByteEventSink)
-    {
-        _pCompartmentDoubleSingleByteEventSink->_Advise(pThreadMgr,
-                                                        Global::MetasequoiaIMEGuidCompartmentDoubleSingleByte);
-    }
-    if (_pCompartmentPunctuationEventSink)
-    {
-        _pCompartmentPunctuationEventSink->_Advise(pThreadMgr, Global::MetasequoiaIMEGuidCompartmentPunctuation);
-    }
-
-    return;
-}
-
-//+---------------------------------------------------------------------------
-//
-// CreateLanguageBarButton
-//
-//----------------------------------------------------------------------------
-
-void CCompositionProcessorEngine::CreateLanguageBarButton(
-    DWORD dwEnable, GUID guidLangBar, _In_z_ LPCWSTR pwszDescriptionValue, _In_z_ LPCWSTR pwszTooltipValue,
-    DWORD dwOnIconIndex, DWORD dwOffIconIndex, _Outptr_result_maybenull_ CLangBarItemButton **ppLangBarItemButton,
-    BOOL isSecureMode)
-{
-    dwEnable;
-
-    if (ppLangBarItemButton)
-    {
-        *ppLangBarItemButton = new (std::nothrow) CLangBarItemButton(
-            guidLangBar, pwszDescriptionValue, pwszTooltipValue, dwOnIconIndex, dwOffIconIndex, isSecureMode);
-    }
-
-    return;
-}
-
-//+---------------------------------------------------------------------------
-//
-// InitLanguageBar
-//
-//----------------------------------------------------------------------------
-
-BOOL CCompositionProcessorEngine::InitLanguageBar(_In_ CLangBarItemButton *pLangBarItemButton,
-                                                  _In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
-                                                  REFGUID guidCompartment, bool registerOnLanguageBar)
-{
-    if (pLangBarItemButton && registerOnLanguageBar)
-    {
-        if (pLangBarItemButton->_AddItem(pThreadMgr) == S_OK)
-        {
-            if (pLangBarItemButton->_RegisterCompartment(pThreadMgr, tfClientId, guidCompartment))
-            {
-                return TRUE;
-            }
-        }
-    }
-    return FALSE;
-}
-
-//+---------------------------------------------------------------------------
-//
 // CMetasequoiaIME::CreateInstance
 //
 //----------------------------------------------------------------------------
@@ -789,16 +657,6 @@ HRESULT CMetasequoiaIME::GetComModuleName(REFGUID rclsid, _Out_writes_(cchPath) 
     }
 
     return hr;
-}
-
-void CCompositionProcessorEngine::ShowAllLanguageBarIcons()
-{
-    SetLanguageBarStatus(TF_LBI_STATUS_HIDDEN, FALSE);
-}
-
-void CCompositionProcessorEngine::HideAllLanguageBarIcons()
-{
-    SetLanguageBarStatus(TF_LBI_STATUS_HIDDEN, TRUE);
 }
 
 void CCompositionProcessorEngine::SetInitialCandidateListRange()

@@ -130,14 +130,6 @@ void ApplyUiLessFromPacket(const FanyImeNamedpipeData &pipe_data)
     }
 }
 
-// Dedicated English queries (English mode, Y mode) publish a placeholder page
-// while the dictionary lookup is in flight: empty in English mode, the bare
-// typed word in Y mode (see PrepareCandidateList). Painting it collapsed the
-// card to one row, and ApplyEnglishCandidates grew it back a moment later — a
-// height flash on every keystroke. The English worker answers every non-empty
-// input (no match becomes the raw fallback) and that answer requests its own
-// show, so the placeholder is never worth painting. Set by PrepareCandidateList
-// for each dedicated query, cleared when its answer is applied.
 } // namespace event_listener_detail
 
 namespace
@@ -339,17 +331,6 @@ void HideCandidateWindowAndDropItems()
 
 namespace event_listener_detail
 {
-// U 模式：Shift+U 唤醒后整段组合都归它，和 K 模式一样只看唤醒标记与首字符。串里混进的撇号、
-// 大写字母等照常进 raw（TSF 的按键缓冲同样收下它们，两侧才不会错位），只是查不出候选；
-// 判据若要求其余全是 a-z，这种串就会掉回普通拼音路径。
-// T 后面是小写唤醒词，或者以数字开头的指定日期时间（形状见 engine/contracts/date_time_input.h）。后者
-// 不再看其余字符：字母键照常进输入串，T2024a 仍算 T 模式，只是没有候选。
-// S 模式：符号编码只有字母（万象分组码与 codex 符号名），大写按小写查。
-// V 模式没有单独的触发标记：V（全拼还有 v）后面紧跟数字或左括号就是，和 TSF 用同一条规则
-// （engine/contracts/v_mode_input.h），所以小写 v 开头的 vip 仍是普通输入。
-// True whenever a K/U/T/E/M/S/J/Y special-mode composition is in progress, even when the
-// typed text is not yet a complete keyword/letter sequence. Such input must never
-// be interpreted as normal pinyin.
 } // namespace event_listener_detail
 
 namespace
@@ -358,8 +339,6 @@ std::mutex g_async_request_mutex;
 uint64_t g_cloud_generation = 0;
 uint64_t g_ai_generation = 0;
 AsyncRequestOrigin g_cloud_request_origin;
-AsyncRequestOrigin g_english_request_origin;
-AsyncRequestOrigin g_mixed_request_origin;
 AsyncRequestOrigin g_ai_request_origin;
 std::string g_ai_context;
 // g_ai_context 属于哪一次焦点会话。换了宿主进程（client_id）或焦点会话重新激活（activation_epoch）
@@ -482,7 +461,7 @@ void UpdateCloudInput(const std::string &input, uint64_t client_id, uint64_t act
 {
     std::lock_guard lock(g_async_request_mutex);
     const std::string effective_input = GetConfiguredCloudCandidatesEnabled() ? input : std::string{};
-    CloudIme::OnInputChanged(effective_input, false);
+    CloudIme::OnInputChanged(effective_input);
     ++g_cloud_generation;
     g_cloud_request_origin = effective_input.empty()
                                  ? AsyncRequestOrigin{}
@@ -545,26 +524,6 @@ AsyncRequestOrigin FindCloudRequestOrigin(const std::string &input, uint64_t gen
     return {};
 }
 
-AsyncRequestOrigin FindEnglishRequestOrigin(const std::string &input, uint64_t generation)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    if (g_english_request_origin.generation == generation && g_english_request_origin.input == input)
-    {
-        return g_english_request_origin;
-    }
-    return {};
-}
-
-AsyncRequestOrigin FindMixedRequestOrigin(const std::string &input, uint64_t generation)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    if (g_mixed_request_origin.generation == generation && g_mixed_request_origin.input == input)
-    {
-        return g_mixed_request_origin;
-    }
-    return {};
-}
-
 AsyncRequestOrigin FindAiRequestOrigin(const std::string &input, uint64_t generation)
 {
     std::lock_guard lock(g_async_request_mutex);
@@ -575,15 +534,9 @@ AsyncRequestOrigin FindAiRequestOrigin(const std::string &input, uint64_t genera
 
 namespace
 {
-bool ShouldConvertCandidateTextIn(const std::string &character_set, bool radical_candidate_list)
+bool ShouldConvertCandidateTextIn(const std::string &character_set)
 {
-    return FanyImeIpc::ShouldConvertCandidateTextToTraditional(character_set == "traditional", false,
-                                                               radical_candidate_list);
-}
-
-bool ShouldConvertCandidateText(bool radical_candidate_list)
-{
-    return ShouldConvertCandidateTextIn(GetConfiguredCharacterSet(), radical_candidate_list);
+    return FanyImeIpc::ShouldConvertCandidateTextToTraditional(character_set == "traditional");
 }
 
 std::string ToTraditionalText(const std::string &text)
@@ -600,22 +553,19 @@ std::vector<std::string> TraditionalSpellingsOfText(const std::string &text)
 
 std::string CandidateTextForOutput(const std::string &text)
 {
-    if (!ShouldConvertCandidateText(/*radical_candidate_list=*/false))
+    if (!ShouldConvertCandidateTextIn(GetConfiguredCharacterSet()))
         return text;
     return ToTraditionalText(text);
 }
 
 const std::string &ShownCandidateCharacterSet()
 {
-    // 主列表按记下的字形展开过写法，显示与上屏要用同一个字形，所以读记下的值。
-    // 译文页、日期页的项没有展开过写法，切换字形时也不换写法（见 RespellCandidatesForCharacterSetChange），
-    // 读当前配置才能让这一页跟着切换后的字形显示。
     return FanyNamedPipe::CandidateListCharacterSet();
 }
 
 std::string CandidateOutputText(const WordItem &item)
 {
-    const bool convert = ShouldConvertCandidateTextIn(ShownCandidateCharacterSet(), false);
+    const bool convert = ShouldConvertCandidateTextIn(ShownCandidateCharacterSet());
     return FanyImeIpc::CandidateOutputTextFor(item, convert, ToTraditionalText);
 }
 
@@ -634,7 +584,7 @@ std::int64_t SteadyClockMilliseconds()
 
 std::vector<WordItem> WithTraditionalVariantsFor(std::vector<WordItem> items, const std::string &character_set)
 {
-    if (!ShouldConvertCandidateTextIn(character_set, false))
+    if (!ShouldConvertCandidateTextIn(character_set))
         return items;
     return FanyImeIpc::ExpandTraditionalVariants(
         std::move(items), ChineseConverter::OpenCcTraditionalSpellingIndex(), ChineseConverter::UserTraditionalRegion(),
@@ -655,7 +605,7 @@ std::string RegionalFirstSpellingOfText(const std::string &text)
 
 std::string FirstSpellingOfText(const std::string &text)
 {
-    if (!ShouldConvertCandidateTextIn(ShownCandidateCharacterSet(), /*radical_candidate_list=*/false))
+    if (!ShouldConvertCandidateTextIn(ShownCandidateCharacterSet()))
         return text;
     return RegionalFirstSpellingOfText(text);
 }

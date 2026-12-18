@@ -607,7 +607,7 @@
       "type": "dictionaryRequest",
       "data": {
         "requestId": "dict-page",
-        "dictionary": "english",
+        "dictionary": "latin",
         "action": "query",
         "word": "a",
         "offset": 200,
@@ -624,7 +624,7 @@
       "type": "dictionaryRequest",
       "data": {
         "requestId": "dict-page",
-        "dictionary": "english",
+        "dictionary": "latin",
         "action": "query",
         "word": "a",
         "offset": -1,
@@ -641,7 +641,7 @@
       "type": "dictionaryRequest",
       "data": {
         "requestId": "dict-page",
-        "dictionary": "english",
+        "dictionary": "latin",
         "action": "query",
         "word": "a",
         "offset": 200,
@@ -658,7 +658,7 @@
       "type": "dictionaryRequest",
       "data": {
         "requestId": "dict-page",
-        "dictionary": "english",
+        "dictionary": "latin",
         "action": "query",
         "word": "a",
         "offset": 200,

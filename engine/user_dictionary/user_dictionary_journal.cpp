@@ -205,13 +205,6 @@ bool ensure_schema(sqlite3 *db)
         "context_key TEXT NOT NULL,entry_key TEXT NOT NULL,value TEXT NOT NULL,"
         "position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 5),"
         "PRIMARY KEY(context_key,entry_key,value),UNIQUE(context_key,position));"
-        "CREATE TABLE IF NOT EXISTS quick_phrase_slots("
-        "code TEXT PRIMARY KEY,slot INTEGER NOT NULL CHECK(slot>=0));"
-        "CREATE TABLE IF NOT EXISTS english_slots("
-        "code TEXT PRIMARY KEY,slot INTEGER NOT NULL CHECK(slot>=0));"
-        "CREATE TABLE IF NOT EXISTS date_time_format_order("
-        "category TEXT NOT NULL,format TEXT NOT NULL,position INTEGER NOT NULL CHECK(position>=0),"
-        "PRIMARY KEY(category,format));"
         // 繁体写法记录。updated_at 只写不读：没有按时间淘汰或排序的逻辑依赖它，留作排障时看记录是何时改的。
         "CREATE TABLE IF NOT EXISTS traditional_variant_choices("
         "key TEXT NOT NULL,base_word TEXT NOT NULL,spelling TEXT NOT NULL,"
@@ -259,11 +252,21 @@ bool ensure_schema(sqlite3 *db)
     // Setting user_version is a write, even to the same value. Skip it when it is
     // already current, so opening a connection never waits for another writer.
     auto version = prepare(db, "PRAGMA user_version");
-    // 5：种子词库（dictionary_sources、seed_entries）。4：临时新词的 learning_count / last_learned_at。
-    if (version && sqlite3_step(version.get()) == SQLITE_ROW && sqlite3_column_int(version.get(), 0) == 5)
+    // 6：清理已删除功能留下的表与日志。5：种子词库。4：临时新词的学习状态。
+    if (version && sqlite3_step(version.get()) == SQLITE_ROW && sqlite3_column_int(version.get(), 0) == 6)
         return true;
     version.reset();
-    return sqlite3_exec(db, "PRAGMA user_version=5", nullptr, nullptr, nullptr) == SQLITE_OK;
+    const std::string cleanup =
+        "BEGIN;"
+        "DROP TABLE IF EXISTS quick_phrase_slots;"
+        "DROP TABLE IF EXISTS english_slots;"
+        "DROP TABLE IF EXISTS date_time_format_order;"
+        "DELETE FROM user_dictionary_operations WHERE dictionary<>'pinyin';"
+        "DELETE FROM user_dictionary_operations WHERE " +
+        std::string(kLearnedKanaPinyinCondition) + ";"
+        "PRAGMA user_version=6;"
+        "COMMIT;";
+    return sqlite3_exec(db, cleanup.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
 }
 
 std::vector<std::string> pinyin_segments(const std::string &key)
@@ -1040,7 +1043,7 @@ bool bump_weight_in_table(const std::string &main_db_path, const std::string &us
     current.reset();
     auto bump =
         prepare(database.get(), "UPDATE main.\"" + table + "\" SET weight=?1 WHERE \"key\"=?2 AND \"value\"=?3");
-    // changes()==0 表示目标行不存在：与 update_wubi_weight 一致，不造行。
+    // changes()==0 表示目标行不存在，不造行。
     if (!bump || sqlite3_bind_int64(bump.get(), 1, new_weight) != SQLITE_OK || !bind_text(bump.get(), 2, key) ||
         !bind_text(bump.get(), 3, value) || sqlite3_step(bump.get()) != SQLITE_DONE ||
         sqlite3_changes(database.get()) == 0)
@@ -1284,194 +1287,6 @@ std::vector<UserLatinWord> user_latin_words(const std::string &user_db_path)
     return words;
 }
 
-namespace
-{
-// 快捷短语组的选择计数借用 candidate_selection_state，context 按编码区分，promote / bypass
-// 两个方向各数各的。value 写编码本身：状态导出要求它非空。
-const std::string kQuickPhraseSelectionContext = "quick_phrase:";
-
-bool read_quick_phrase_slot(sqlite3 *db, const std::string &schema, const std::string &code, int &slot)
-{
-    auto stmt = prepare(db, "SELECT slot FROM " + schema + "quick_phrase_slots WHERE code=?1");
-    if (!stmt || !bind_text(stmt.get(), 1, code))
-        return false;
-    const int status = sqlite3_step(stmt.get());
-    if (status == SQLITE_ROW)
-    {
-        slot = (std::max)(0, sqlite3_column_int(stmt.get(), 0));
-        return true;
-    }
-    slot = 0;
-    return status == SQLITE_DONE;
-}
-
-bool write_quick_phrase_slot(sqlite3 *db, const std::string &schema, const std::string &code, int slot)
-{
-    auto stmt = slot <= 0 ? prepare(db, "DELETE FROM " + schema + "quick_phrase_slots WHERE code=?1")
-                          : prepare(db, "INSERT INTO " + schema +
-                                            "quick_phrase_slots(code,slot) VALUES(?1,?2)"
-                                            " ON CONFLICT(code) DO UPDATE SET slot=excluded.slot");
-    return stmt && bind_text(stmt.get(), 1, code) &&
-           (slot <= 0 || sqlite3_bind_int(stmt.get(), 2, slot) == SQLITE_OK) && sqlite3_step(stmt.get()) == SQLITE_DONE;
-}
-
-// 计一次数；到 trigger_count 时置 reached 并清零，计数不会越过状态导出允许的上限。
-// context_prefix 区分快捷短语组和英文槽位，两者的计数互不干扰。
-bool count_slot_selection(sqlite3 *db, const std::string &schema, const std::string &context_prefix,
-                          const std::string &code, const char *direction, int trigger_count, bool &reached)
-{
-    reached = false;
-    const std::string context = context_prefix + code;
-    {
-        auto counter = prepare(db, "INSERT INTO " + schema +
-                                       "candidate_selection_state(context_key,entry_key,value,selection_count)"
-                                       " VALUES(?1,?2,?3,1) ON CONFLICT(context_key,entry_key,value)"
-                                       " DO UPDATE SET selection_count=selection_count+1 RETURNING selection_count");
-        if (!counter || !bind_text(counter.get(), 1, context) || !bind_text(counter.get(), 2, direction) ||
-            !bind_text(counter.get(), 3, code) || sqlite3_step(counter.get()) != SQLITE_ROW)
-            return false;
-        reached = sqlite3_column_int(counter.get(), 0) >= (std::max)(1, (std::min)(10, trigger_count));
-    }
-    if (!reached)
-        return true;
-    auto reset = prepare(db, "DELETE FROM " + schema +
-                                 "candidate_selection_state WHERE context_key=?1 AND entry_key=?2 AND value=?3");
-    return reset && bind_text(reset.get(), 1, context) && bind_text(reset.get(), 2, direction) &&
-           bind_text(reset.get(), 3, code) && sqlite3_step(reset.get()) == SQLITE_DONE;
-}
-} // namespace
-
-namespace
-{
-const std::string kEnglishSlotSelectionContext = "english_slot:";
-
-bool write_english_slot(sqlite3 *db, const std::string &code, int slot)
-{
-    auto stmt = prepare(db, "INSERT INTO english_slots(code,slot) VALUES(?1,?2)"
-                            " ON CONFLICT(code) DO UPDATE SET slot=excluded.slot");
-    return stmt && bind_text(stmt.get(), 1, code) &&
-           sqlite3_bind_int(stmt.get(), 2, (std::max)(0, slot)) == SQLITE_OK && sqlite3_step(stmt.get()) == SQLITE_DONE;
-}
-
-// 选择计数与写槽位放在一个事务里；write_slot 只在计数到 trigger_count 时调用。
-template <typename WriteSlot>
-bool count_and_write_english_slot(const std::string &user_db_path, const std::string &code, const char *direction,
-                                  int trigger_count, WriteSlot write_slot)
-{
-    UserDatabase db(user_db_path);
-    if (!db || !execute_sql(db.get(), "BEGIN IMMEDIATE"))
-        return false;
-    const auto rollback = [&]() {
-        (void)execute_sql(db.get(), "ROLLBACK");
-        return false;
-    };
-    bool reached = false;
-    if (!count_slot_selection(db.get(), "", kEnglishSlotSelectionContext, code, direction, trigger_count, reached))
-        return rollback();
-    if (reached && !write_slot(db.get()))
-        return rollback();
-    return execute_sql(db.get(), "COMMIT") || rollback();
-}
-} // namespace
-
-namespace
-{
-const std::string kDateTimeSelectionContext = "date_time_order:";
-
-// 学到的顺序合进出厂顺序：表里记过的按记下的先后排，没记过的（后来新增的格式）插回它出厂时的下标。
-// 表里有、default_ids 里没有的（已经删掉的格式）直接丢掉。
-bool read_date_time_order(sqlite3 *db, const std::string &category, const std::vector<std::string> &default_ids,
-                          std::vector<std::string> &order)
-{
-    order.clear();
-    auto stmt = prepare(db, "SELECT format FROM date_time_format_order WHERE category=?1 ORDER BY position");
-    if (!stmt || !bind_text(stmt.get(), 1, category))
-        return false;
-    int status;
-    while ((status = sqlite3_step(stmt.get())) == SQLITE_ROW)
-    {
-        const unsigned char *format = sqlite3_column_text(stmt.get(), 0);
-        if (format == nullptr)
-            continue;
-        std::string id(reinterpret_cast<const char *>(format));
-        if (std::find(default_ids.begin(), default_ids.end(), id) != default_ids.end() &&
-            std::find(order.begin(), order.end(), id) == order.end())
-            order.push_back(std::move(id));
-    }
-    if (status != SQLITE_DONE)
-        return false;
-    for (size_t index = 0; index < default_ids.size(); ++index)
-    {
-        if (std::find(order.begin(), order.end(), default_ids[index]) == order.end())
-            order.insert(order.begin() + static_cast<std::ptrdiff_t>((std::min)(index, order.size())),
-                         default_ids[index]);
-    }
-    return true;
-}
-
-bool write_date_time_order(sqlite3 *db, const std::string &category, const std::vector<std::string> &order)
-{
-    auto clear = prepare(db, "DELETE FROM date_time_format_order WHERE category=?1");
-    if (!clear || !bind_text(clear.get(), 1, category) || sqlite3_step(clear.get()) != SQLITE_DONE)
-        return false;
-    auto insert = prepare(db, "INSERT INTO date_time_format_order(category,format,position) VALUES(?1,?2,?3)");
-    if (!insert)
-        return false;
-    for (size_t index = 0; index < order.size(); ++index)
-    {
-        sqlite3_reset(insert.get());
-        if (!bind_text(insert.get(), 1, category) || !bind_text(insert.get(), 2, order[index]) ||
-            sqlite3_bind_int(insert.get(), 3, static_cast<int>(index)) != SQLITE_OK ||
-            sqlite3_step(insert.get()) != SQLITE_DONE)
-            return false;
-    }
-    return true;
-}
-
-// force_top 置顶：不计数，直接挪到首位。否则按调频模式从它此刻的名次算目标位置，计数到 trigger_count 才挪。
-bool move_date_time_format(const std::string &user_db_path, const std::string &category,
-                           const std::vector<std::string> &default_ids, const std::string &format_id,
-                           const std::string &mode, int linear_step, int trigger_count, bool force_top)
-{
-    if (category.empty() || format_id.empty())
-        return false;
-    if (!force_top && mode == "disabled")
-        return true;
-    UserDatabase db(user_db_path);
-    if (!db || !execute_sql(db.get(), "BEGIN IMMEDIATE"))
-        return false;
-    const auto rollback = [&]() {
-        (void)execute_sql(db.get(), "ROLLBACK");
-        return false;
-    };
-    const auto commit = [&]() { return execute_sql(db.get(), "COMMIT") || rollback(); };
-    std::vector<std::string> order;
-    if (!read_date_time_order(db.get(), category, default_ids, order))
-        return rollback();
-    const auto selected = std::find(order.begin(), order.end(), format_id);
-    // 已经在首位就是默认上屏的那一个，没有可学的。
-    if (selected == order.end() || selected == order.begin())
-        return commit();
-    const size_t rank = static_cast<size_t>(selected - order.begin());
-    if (!force_top)
-    {
-        bool reached = false;
-        if (!count_slot_selection(db.get(), "", kDateTimeSelectionContext, format_id, "promote", trigger_count,
-                                  reached))
-            return rollback();
-        if (!reached)
-            return commit();
-    }
-    const size_t target = ranking_target(rank, mode, (std::max)(1, linear_step), force_top);
-    std::string moved = std::move(order[rank]);
-    order.erase(order.begin() + static_cast<std::ptrdiff_t>(rank));
-    order.insert(order.begin() + static_cast<std::ptrdiff_t>((std::min)(target, order.size())), std::move(moved));
-    if (!write_date_time_order(db.get(), category, order))
-        return rollback();
-    return commit();
-}
-} // namespace
-
 bool remember_traditional_variant(const std::string &user_db_path, const std::string &key, const std::string &base_word,
                                   const std::string &spelling)
 {
@@ -1581,8 +1396,7 @@ bool is_fixed(const std::string &user_db_path, const std::string &context_key, c
 void apply_fixed_positions(
     const std::string &user_db_path, const std::string &context_key, std::vector<WordItem> &candidates,
     bool include_missing,
-    const std::function<std::optional<WordItem>(const std::string &, const std::string &)> &find_candidate,
-    bool keep_dynamic_candidate_positions)
+    const std::function<std::optional<WordItem>(const std::string &, const std::string &)> &find_candidate)
 {
     if (context_key.empty() || candidates.empty())
         return;
@@ -1595,18 +1409,15 @@ void apply_fixed_positions(
     if (!fixed || !bind_text(fixed.get(), 1, context_key))
         return;
     std::vector<WordItem> dynamic_candidates;
-    if (!keep_dynamic_candidate_positions)
-    {
-        candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
-                                        [&](const WordItem &item) {
-                                            if (item.source != CandidateSource::CloudSuggestion &&
-                                                item.source != CandidateSource::AiSuggestion)
-                                                return false;
-                                            dynamic_candidates.push_back(item);
-                                            return true;
-                                        }),
-                         candidates.end());
-    }
+    candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                                    [&](const WordItem &item) {
+                                        if (item.source != CandidateSource::CloudSuggestion &&
+                                            item.source != CandidateSource::AiSuggestion)
+                                            return false;
+                                        dynamic_candidates.push_back(item);
+                                        return true;
+                                    }),
+                     candidates.end());
 
     struct Fixed
     {
@@ -2246,8 +2057,7 @@ bool reconcile_seed_dictionaries(sqlite3 *main_db, const std::string &journal_sc
     return true;
 }
 
-ReplayResult replay(const std::string &user_db_path, const std::string &main_db_path,
-                    const std::string &english_db_path)
+ReplayResult replay(const std::string &user_db_path, const std::string &main_db_path)
 {
     ReplayResult result;
     if (!std::filesystem::exists(metasequoia::path_from_utf8(user_db_path.c_str())))
@@ -2296,8 +2106,6 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
     // 调出来的 650 万。这时自动调频的行只在高过新出厂权重时写回，其余保留新权重，
     // 并把日志里的这一行改记成新权重，免得下次回放又写回旧值。用户手动加的词、在设置页
     // 亲手改的权重和删除照旧。
-    // 词库里有哪几张五笔表。还没有 98、新世纪表的旧词库上，这两版的日志行没有能写的表：计入 skipped，
-    // 行留在日志里，换上带这张表的词库后的那次回放再写，不能算失败让整批回滚、中止安装。
     const auto dictionary_identity = shipped_dictionary_identity(main_db_path);
     const bool rebase =
         dictionary_identity.has_value() && replayed_dictionary_identity(journal.get()) != dictionary_identity;
@@ -2635,20 +2443,9 @@ PersonalDictionaryPage personal_dictionary_entries(const RuntimePaths &paths, st
             };
             const auto kind = text(0);
             PersonalDictionaryKind entry_kind;
-            if (kind == "pinyin")
-                entry_kind = PersonalDictionaryKind::Pinyin;
-            else if (kind == "wubi")
-                entry_kind = PersonalDictionaryKind::Pinyin;
-            else if (kind == "quick")
-                entry_kind = PersonalDictionaryKind::Pinyin;
-            else if (kind == "english")
-                entry_kind = PersonalDictionaryKind::Pinyin;
-            else if (kind == "wubi98")
-                entry_kind = PersonalDictionaryKind::Pinyin;
-            else if (kind == "wubixsj")
-                entry_kind = PersonalDictionaryKind::Pinyin;
-            else
+            if (kind != "pinyin")
                 continue;
+            entry_kind = PersonalDictionaryKind::Pinyin;
             result.entries.push_back({entry_kind, text(1), text(2), sqlite3_column_int64(rows.get(), 3)});
         }
         if (step != SQLITE_DONE && !result.has_more)

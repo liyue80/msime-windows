@@ -186,8 +186,8 @@ inline std::vector<WordItem> CollapseTraditionalVariants(std::vector<WordItem> i
 }
 
 /**
- * 在每组写法只占一项的列表上做按 word 删插的重排，再展开回写法。apply_fixed_positions、
- * place_quick_phrases 这类操作按 word 删掉同字候选、只插回一项，直接作用在展开过的列表上会丢写法，
+ * 在每组写法只占一项的列表上做按 word 删插的重排，再展开回写法。apply_fixed_positions
+ * 这类操作按 word 删掉同字候选、只插回一项，直接作用在展开过的列表上会丢写法，
  * 插回的项还可能落进别的组中间。items 可以已经展开过：先收拢成每组一项，交给
  * reorder(std::vector<WordItem> &) 原地改，再交给 expand(std::vector<WordItem>)，返回它的结果。
  */
@@ -264,49 +264,14 @@ RespelledCandidateList RespellCandidateList(std::vector<WordItem> items, size_t 
 }
 
 /**
- * 快捷短语组之后的普通候选被选中时，「越过整组」要学的名次：selected_index 所在写法组之前有几个
- * counts_toward_slot 为真的候选。快捷短语组从 group_index 起；选中项所在组在快捷短语组之前、
- * 或这一组的第一写法不计数、或 selected_index 越界时返回空。同一底词的写法每组只算一个。
- */
-template <typename CountsTowardSlot>
-std::optional<size_t> QuickPhraseBypassRank(const std::vector<WordItem> &items, size_t selected_index,
-                                            size_t group_index, CountsTowardSlot &&counts_toward_slot)
-{
-    if (selected_index >= items.size())
-        return std::nullopt;
-    const size_t selected_group = SpellingGroupStart(items, selected_index);
-    if (selected_group < group_index || !counts_toward_slot(items[selected_group]))
-        return std::nullopt;
-    return static_cast<size_t>(std::count_if(items.begin(), items.begin() + static_cast<std::ptrdiff_t>(selected_group),
-                                             [&](const WordItem &item) { return counts_toward_slot(item); }));
-}
-
-/**
- * output_text 只是 word 换了 ASCII 大小写：英文候选跟着用户敲的大小写（Tes → Test，
- * 见 EnglishIme::WithTypedCase）。这种写法与字形无关，简体下也要用。
- */
-inline bool IsAsciiCaseVariant(const std::string &word, const std::string &output_text)
-{
-    if (output_text.empty() || output_text.size() != word.size() || output_text == word)
-        return false;
-    const auto lower = [](unsigned char ch) { return ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch; };
-    for (size_t i = 0; i < word.size(); ++i)
-    {
-        if (lower(static_cast<unsigned char>(word[i])) != lower(static_cast<unsigned char>(output_text[i])))
-            return false;
-    }
-    return true;
-}
-
-/**
- * 候选显示与上屏的文字。convert 为假（不做简转繁）时是 word，只有大小写不同的写法（英文候选跟随
- * 输入的大小写）例外；为真时取展开填的写法，没有展开的候选由 to_output(word) 转换。
+ * 候选显示与上屏的文字。convert 为假（不做简转繁）时是 word；为真时取展开填的写法，
+ * 没有展开的候选由 to_output(word) 转换。
  */
 template <typename ToOutput>
 std::string CandidateOutputTextFor(const WordItem &item, bool convert, ToOutput &&to_output)
 {
     if (!convert)
-        return IsAsciiCaseVariant(item.word, item.output_text) ? item.output_text : item.word;
+        return item.word;
     if (!item.output_text.empty())
         return item.output_text;
     return to_output(item.word);
@@ -337,12 +302,12 @@ struct CandidateSpellingSettings
 
 /**
  * 给一条云或 AI 候选填上排序后的第一写法，插进列表的项与插入前判定用的探针都由它填。
- * 按 ShouldConvertCandidateTextToTraditional 不做简转繁时（简体字形、日语方案、U 模式拆字列表）原样返回；
+ * 按 ShouldConvertCandidateTextToTraditional 不做简转繁时（简体字形）原样返回；
  * 没有写法时也原样返回。不查写法记录。
  */
 inline WordItem WithFirstTraditionalSpellingOf(WordItem item, const CandidateSpellingSettings &settings)
 {
-    if (!ShouldConvertCandidateTextToTraditional(settings.traditional_character_set, false, false))
+    if (!ShouldConvertCandidateTextToTraditional(settings.traditional_character_set))
         return item;
     auto spelled = ExpandTraditionalVariants({item}, settings.index, settings.region, NoRememberedSpellings());
     return spelled.empty() ? item : std::move(spelled.front());

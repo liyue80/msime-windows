@@ -47,7 +47,7 @@ constexpr DWORD kProcessExitTimeoutMs = 15000;
 // guaranteeing a failure.
 constexpr DWORD kServerStartTimeoutMs = 5000;
 constexpr std::uint64_t kMaxDictionaryBytes = 512ull * 1024 * 1024;
-const char *const kDictionaries[] = {"quanpin", "wubi", "english", "quick"};
+const char *const kDictionaries[] = {"quanpin", "latin"};
 
 struct ManifestItem
 {
@@ -1288,17 +1288,12 @@ std::string PreserveLocalCredentials(const std::string &local_text, const std::s
 // 把用户词库日志回放到 msime.db。合并只改日志，不回放的话删除墓碑与远端权重
 // 在下次安装前都不影响候选。
 //
-// 两个主库都必须已经在磁盘上：replay 内部对 english.db 用的是 SQLITE_OPEN_CREATE，
-// 文件不在时会顺手建一个空库并返回成功，英语词条就此变成「装着但没词」。
-// 缺库时把 report.replay_skipped 置真并返回 true：恢复本身是成功的，只是回放留到
-// 下次安装；真正的回放失败才返回 false。
+// 主库必须已经在磁盘上；缺库时把回放留到下次安装，不算失败。
 bool ReplayUserDictionary(const Context &context, MergeImportReport *report, std::string &message)
 {
     const std::filesystem::path main_database = context.data_dir / L"msime.db";
-    const std::filesystem::path english_database = context.data_dir / L"english.db";
     std::error_code error;
-    if (!std::filesystem::is_regular_file(main_database, error) ||
-        !std::filesystem::is_regular_file(english_database, error))
+    if (!std::filesystem::is_regular_file(main_database, error))
     {
         if (report)
             report->replay_skipped = true;
@@ -1307,7 +1302,7 @@ bool ReplayUserDictionary(const Context &context, MergeImportReport *report, std
     }
     const std::string user_db = PathToUtf8(context.data_dir / L"msime_user.db");
     const user_dictionary::ReplayResult result =
-        user_dictionary::replay(user_db, PathToUtf8(main_database), PathToUtf8(english_database));
+        user_dictionary::replay(user_db, PathToUtf8(main_database));
     if (result.failed || !result.error.empty())
     {
         message = "词库日志已合并，但回放失败：" + result.error;
@@ -1606,23 +1601,23 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
         error.clear();
     }
 
-    // 恢复流程会 replay 改 msime.db 与 english.db；普通导入在归档带用户词库时也 replay。
-    // 这两个主库不在归档里、也不会被落位，但同样需要能回滚，所以单独补一份进预导入副本。
+    // 恢复流程会 replay 改写 msime.db；普通导入在归档带用户词库时也 replay。
+    // 这个主库不在归档里、也不会被落位，但同样需要能回滚，所以单独补一份进预导入副本。
     // 用 SnapshotSqlite 而不是 CopyFileAtomic：它们是 WAL，Server 又是 ExitProcess 退出，
     // 直接拷主文件会漏掉 -wal 里已提交的页面。
     //
-    // 拿不到这份副本就中止恢复：replay 会直接写这两个主库，没有副本的写入是不可回滚的。
+    // 拿不到这份副本就中止恢复：replay 会直接写这个主库，没有副本的写入是不可回滚的。
     // 宁可这次恢复不做，也不留下一个「失败之后只能靠重装」的状态。
     const bool will_replay = has_user_database;
     if (failures.empty() && will_replay)
     {
-        for (const wchar_t *name : {L"msime.db", L"english.db"})
+        for (const wchar_t *name : {L"msime.db"})
         {
             const std::filesystem::path live_path = context.data_dir / name;
             std::error_code copy_error;
             if (!std::filesystem::is_regular_file(live_path, copy_error))
                 continue;
-            const char *label = name[0] == L'm' ? "拼音/五笔词库" : "英文词库";
+            const char *label = "拼音词库";
             if (!SnapshotSqlite(live_path, backup_root / name, label, message))
             {
                 failures.push_back(message);

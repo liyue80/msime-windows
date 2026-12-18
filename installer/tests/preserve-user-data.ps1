@@ -13,16 +13,15 @@ $issPath = Join-Path $PSScriptRoot '../msime_setup.iss'
 $iss = [IO.File]::ReadAllText((Resolve-Path $issPath))
 
 # 必须活过覆盖安装的用户数据。主库 + 三个 sidecar：安装器会强杀 Server，WAL 里可能还有尚未
-# checkpoint 的写入，只搬主库会丢掉最后一批。custom_translations.txt 没有出厂副本可回退，
-# 漏掉它同样是内容彻底丢失。
+# checkpoint 的写入，只搬主库会丢掉最后一批。
 $required = @(
     'msime_user.db', 'msime_user.db-wal', 'msime_user.db-shm', 'msime_user.db-journal',
     'stats.db', 'stats.db-wal', 'stats.db-shm', 'stats.db-journal',
-    'config.toml', 'config.base.toml', 'custom_translations.txt', 'sync_state.json'
+    'config.toml', 'config.base.toml', 'sync_state.json'
 )
 
 # 目录类用户数据由 MigrateUserDataDir 单独 robocopy，迁移清单按文件解析取不到它们。
-$preservedDirectories = @('skins', 'helpcodes\custom', 'shuangpin', 'models')
+$preservedDirectories = @('skins', 'models')
 
 function Get-PascalBody([string]$Text, [string]$Signature) {
     $start = [regex]::Match($Text, [regex]::Escape($Signature) + '\s*\(')
@@ -56,7 +55,7 @@ function Get-PreservedItems([string]$Text) {
 function Get-MigratedFiles([string]$Text) {
     # robocopy 的文件清单是 Pascal 字符串拼接。带双引号的是路径片段（含旧目录根、旧新子目录
     # 拼接），以 / 开头的是 robocopy 开关，没有扩展名的是日志文本——三类都剔掉，剩下的才是
-    # 被搬走的文件。要求扩展名同时把 skins、helpcodes\custom 这类目录排除在外。
+    # 被搬走的文件。要求扩展名同时把 skins 这类目录排除在外。
     $body = Get-PascalBody $Text 'function MigrateUserDataDir'
     $files = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($literal in [regex]::Matches($body, "'([^']*)'")) {
@@ -100,4 +99,7 @@ if (-not $storeName) { throw "stats_candidate_capture.cpp no longer names a data
 if (-not $preserved.Contains($storeName)) { throw "统计库 $storeName 不在 IsPreservedAppDataItem 名单里，覆盖安装会清空统计数据" }
 if (-not $migrated.Contains($storeName)) { throw "统计库 $storeName 不在 MigrateUserDataDir 的 robocopy 清单里，换数据目录会丢统计数据" }
 
+foreach ($retired in @('helpcodes', 'radical', 'shuangpin', 'custom_translations.txt', 'english.db', 'dict_japanese.dat')) {
+    if ($preserved.Contains($retired)) { throw "Deleted feature data is still preserved: $retired" }
+}
 Write-Host "Installer user-data preservation lists are in sync ($($preserved.Count) preserved, $($migrated.Count) migrated)"

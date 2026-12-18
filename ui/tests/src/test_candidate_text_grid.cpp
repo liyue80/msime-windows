@@ -162,9 +162,9 @@ TEST_CASE(candidate_text_rasterizes_identically_wherever_it_lands)
                 list.SetAppearance(appearance);
                 list.SetOrientation(msimeui::CandidateList::Orientation::Horizontal);
                 std::vector<msimeui::CandidateList::Item> items;
-                items.push_back({L"1", std::wstring(static_cast<size_t>(firstLength), L'\u6211'), {}, {}, {}});
-                items.push_back({L"2", L"\u543e\u95ee\u65e0\u4e3a\u8c13", {}, {}, {}});
-                items.push_back({L"3", probe, {}, {}, {}});
+                items.push_back({L"1", std::wstring(static_cast<size_t>(firstLength), L'\u6211'), {}});
+                items.push_back({L"2", L"\u543e\u95ee\u65e0\u4e3a\u8c13", {}});
+                items.push_back({L"3", probe, {}});
                 list.SetItems(std::move(items));
                 const auto size = list.Measure({availableWidth, 10000.0f});
                 const msimeui::RectF bounds{8.0f, 8.0f, size.width, size.height};
@@ -244,7 +244,7 @@ TEST_CASE(candidate_label_and_preedit_keep_their_position_across_atlas_offsets)
         appearance.labelColor = D2D1::ColorF(0xFFFFFF);
         msimeui::CandidateList list(appearance.itemHeight);
         list.SetAppearance(appearance);
-        list.SetItems({{L"1", L"candidate", {}, {}, {}}});
+        list.SetItems({{L"1", L"candidate", {}}});
         const auto size = list.Measure({240.0f, 100.0f});
         list.Arrange({8.0f, 56.0f, size.width, size.height});
         const auto row = list.GetItemBounds(0);

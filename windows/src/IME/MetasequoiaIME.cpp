@@ -249,14 +249,6 @@ CMetasequoiaIME::CMetasequoiaIME()
     _pSIPIMEOnOffCompartment = nullptr;
     _dwSIPIMEOnOffCompartmentSinkCookie = 0;
     _msgWndHandle = nullptr;
-    _themeRegKey = nullptr;
-    _themeRegEvent = nullptr;
-    _dwmRegKey = nullptr;
-    _dwmRegEvent = nullptr;
-    _accentRegKey = nullptr;
-    _accentRegEvent = nullptr;
-    _pThemeWatcherThread = nullptr;
-    _stopThemeWatcher = false;
 
     _pContext = nullptr;
 
@@ -846,7 +838,6 @@ STDAPI CMetasequoiaIME::ActivateEx(ITfThreadMgr *pThreadMgr, TfClientId tfClient
     }
     SetWindowLongPtr(_msgWndHandle, GWLP_USERDATA, (LONG_PTR)this);
     Global::msgWndHandle = _msgWndHandle;
-    _StartThemeRegistryWatcher();
 
     // An already-focused activation must connect now: no later focus callback
     // is guaranteed. A host that cannot report TSF focus falls back to Win32
@@ -1081,12 +1072,10 @@ STDAPI CMetasequoiaIME::Deactivate()
     }
 
     /* 清理消息窗口 */
-    _StopThemeRegistryWatcher();
     if (_msgWndHandle)
     {
         KillTimer(_msgWndHandle, TIMER_CONNECT_ALL_NAMEDPIPE);
         KillTimer(_msgWndHandle, TIMER_CONNECT_TO_TSF_NAMEDPIPE);
-        KillTimer(_msgWndHandle, TIMER_REFRESH_LANG_BAR_THEME);
         KillTimer(_msgWndHandle, TIMER_DEFERRED_FOCUS_LOSS);
         KillTimer(_msgWndHandle, TIMER_FOCUS_STATUS_RESEND);
         KillTimer(_msgWndHandle, TIMER_FOCUS_CARET_STATE);

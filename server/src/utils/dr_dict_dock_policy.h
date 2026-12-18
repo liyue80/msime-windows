@@ -1,6 +1,6 @@
 #pragma once
 
-// 英文候选模式里把 DR Dict 的查词弹窗停靠在候选窗旁边：纯函数部分（请求负载、要不要重发）。
+// 高亮候选为纯 ASCII 英文词时，把 DR Dict 的查词弹窗停靠在候选窗旁边：纯函数部分（请求负载、要不要重发）。
 //
 // 协议来自 DR Dict（app/src/popup.h 的 dock_request、docs/architecture.md「供其他程序调用」）：
 //   - 向窗口类 DrDictPopup 发 WM_COPYDATA，dwData = 0x4B434F44（"DOCK"），数据是 UTF-8 JSON；

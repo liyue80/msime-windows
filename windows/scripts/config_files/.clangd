@@ -21,7 +21,6 @@ CompileFlags:
       "-IC:/Users/19833/EDisk/CppCodes/ImeCodes/MetasequoiaImeTsf/src/IME",
       "-IC:/Users/19833/EDisk/CppCodes/ImeCodes/MetasequoiaImeTsf/src/IPC",
       "-IC:/Users/19833/EDisk/CppCodes/ImeCodes/MetasequoiaImeTsf/src/Key",
-      "-IC:/Users/19833/EDisk/CppCodes/ImeCodes/MetasequoiaImeTsf/src/LanguageBar",
       "-IC:/Users/19833/EDisk/CppCodes/ImeCodes/MetasequoiaImeTsf/src/Register",
       "-IC:/Users/19833/EDisk/CppCodes/ImeCodes/MetasequoiaImeTsf/src/Tf",
       "-IC:/Users/19833/EDisk/CppCodes/ImeCodes/MetasequoiaImeTsf/src/Thread",

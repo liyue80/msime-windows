@@ -43,7 +43,6 @@ const DWORD WM_IpcSessionDirty = WM_USER + 17;
 constexpr LPARAM IPC_SESSION_DIRTY_RESYNC = 1;
 const DWORD WM_DrainDeferredKeyDown = WM_USER + 18;
 const DWORD WM_InsertText = WM_USER + 19;
-const DWORD WM_RefreshLanguageBarTheme = WM_USER + 20;
 const DWORD WM_PairedPunctuationCaretMove = WM_USER + 21;
 const DWORD WM_RewriteSmartPunctuationViaSendInput = WM_USER + 22;
 const DWORD WM_BareShiftRelease = WM_USER + 23;
@@ -51,8 +50,6 @@ const DWORD WM_UpdateVoiceComposition = WM_USER + 24;
 const DWORD WM_CommitVoiceComposition = WM_USER + 25;
 const DWORD WM_CancelVoiceComposition = WM_USER + 26;
 const DWORD WM_ApplyPunctuationLock = WM_USER + 27;
-const DWORD WM_CommitCandidateAndContinue = WM_USER + 28;
-const DWORD WM_AsyncCycleInputMode = WM_USER + 29;
 const DWORD WM_SyncCapsLockPunctuation = WM_USER + 30;
 const DWORD WM_ApplyUiLessCandidates = WM_USER + 31;
 const DWORD WM_ApplyCapsLockEdge = WM_USER + 32;
@@ -144,7 +141,6 @@ constexpr ULONGLONG SMART_PUNCTUATION_REPEAT_INTERVAL_MS = 2000;
 constexpr ULONGLONG SMART_PUNCTUATION_SENDINPUT_TIMEOUT_MS = 500;
 constexpr UINT_PTR TIMER_CONNECT_ALL_NAMEDPIPE = 1;
 constexpr UINT_PTR TIMER_CONNECT_TO_TSF_NAMEDPIPE = 2;
-constexpr UINT_PTR TIMER_REFRESH_LANG_BAR_THEME = 3;
 constexpr UINT_PTR TIMER_DEFERRED_FOCUS_LOSS = 4;
 constexpr UINT_PTR TIMER_FOCUS_STATUS_RESEND = 5;
 constexpr UINT_PTR TIMER_PAIRED_PUNCTUATION_CARET = 6;
@@ -293,14 +289,13 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _HandleCompleteCommitFirst(TfEditCookie ec, _In_ ITfContext *pContext, bool requireSuccessfulEnd = false);
     HRESULT _HandleCancel(TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleEscapeCancel(TfEditCookie ec, _In_ ITfContext *pContext, uint64_t requestId);
-    // 多行候选（多行快捷短语）不借组合提交：先结束组合，再按行写进文档。
+    // 多行文本不借组合提交：先结束组合，再按行写进文档。
     HRESULT _CommitMultilineCandidate(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
     HRESULT _WriteTextAtSelection(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
     HRESULT _HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext);
     void _ClearCreatingWordState();
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, std::wstring_view text,
                               bool requireConfirmedWrite = false, _Out_opt_ bool *written = nullptr);
-    HRESULT _HandleCommitCandidateAndContinue(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
     HRESULT _HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
     HRESULT _HandleCommitVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
     HRESULT _HandleCancelVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext);
@@ -583,7 +578,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
         uint64_t compositionEpoch = 0;
     };
     bool _PostServerCandidateCommit(_In_z_ const WCHAR *candidateText);
-    bool _PostServerCandidateCommitAndContinue(_In_z_ const WCHAR *payload);
     bool _PostServerInsertText(_In_z_ const WCHAR *text);
     bool _PostServerTextDelivery(UINT windowMessage, _In_z_ const WCHAR *text, uint64_t requiredFocusToken = 0);
     void _PostVoiceInsertRejection(uint64_t receipt);
@@ -648,8 +642,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _DeferredKeyQueueHasCapacity() const;
     void _EnsureDeferredKeyProjection();
     void _ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keyState, WCHAR wch);
-    // 翻页键触发辅助码：按投影出的缓冲把翻页后紧跟的字母、删短末尾段的退格改成交给 Server 改写的键
-    // （FUNCTION_SERVER_COMPOSITION_REWRITE），并按这颗键更新 _pagingHelpcodeHint。每颗进队列的键调一次。
     void _ApplyDeferredPreservedKeyProjection(REFGUID preservedKey);
     bool _ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam,
                                   _In_opt_ const WCHAR *translatedWch, _In_opt_ const UINT *modifiersDown,
@@ -771,7 +763,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
 
     BOOL _InitTextEditSink(_In_opt_ ITfDocumentMgr *pDocMgr);
 
-    void _UpdateLanguageBarOnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus);
 
     BOOL _InitKeyEventSink();
     void _UninitKeyEventSink();
@@ -801,10 +792,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
 
     BOOL _AddTextProcessorEngine();
 
-    void _StartThemeRegistryWatcher();
-    void _StopThemeRegistryWatcher();
-    void _RefreshLanguageBarThemeIcons();
-    void _RequestLanguageBarCapsIconRefresh();
 
     BOOL VerifyMetasequoiaIMECLSID(_In_ REFCLSID clsid);
 
@@ -829,9 +816,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
 
     // Composition Processor Engine object.
     CCompositionProcessorEngine *_pCompositionProcessorEngine;
-
-    // Language bar item object.
-    CLangBarItemButton *_pLangBarItem;
 
     // the current composition object.
     ITfComposition *_pComposition;
@@ -921,19 +905,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     DWORD _dwSIPIMEOnOffCompartmentSinkCookie;
 
     HWND _msgWndHandle;
-    HKEY _themeRegKey;
-    HANDLE _themeRegEvent;
-    // Accent color changes live under different keys than the theme values;
-    // watched alongside _themeRegKey so recoloring the taskbar also refreshes
-    // the language bar icons. IsTaskbarDark reads AccentColorMenu from
-    // Explorer\Accent first and falls back to DWM\AccentColor, so both keys
-    // are watched. Optional: the watcher still runs without them.
-    HKEY _dwmRegKey;
-    HANDLE _dwmRegEvent;
-    HKEY _accentRegKey;
-    HANDLE _accentRegEvent;
-    std::thread *_pThemeWatcherThread;
-    std::atomic<bool> _stopThemeWatcher;
     std::thread *_pIpcThread;
     std::atomic<HANDLE> _hToTsfWorkerThreadPipe;
     std::atomic<UINT> _workerPipeGeneration;

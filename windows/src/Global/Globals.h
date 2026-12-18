@@ -112,7 +112,6 @@ extern const GUID MetasequoiaIMEGuidProfile;
 extern const GUID MetasequoiaIMEGuidImeModePreserveKey;
 extern const GUID MetasequoiaIMEGuidImeModePreserveKey02;
 extern const GUID MetasequoiaIMEGuidImeModePreserveKey03;
-extern const GUID MetasequoiaIMEGuidEnglishInputModePreserveKey;
 extern const GUID MetasequoiaIMEGuidDoubleSingleBytePreserveKey;
 extern const GUID MetasequoiaIMEGuidPunctuationPreserveKey;
 
@@ -134,9 +133,6 @@ extern const WCHAR FullWidthCharTable[];
 extern const struct _PUNCTUATION PunctuationTable[23];
 extern const std::unordered_set<WCHAR> CommitWithHighlightedCandPunc;
 
-extern const GUID MetasequoiaIMEGuidLangBarIMEMode;
-extern const GUID MetasequoiaIMEGuidLangBarDoubleSingleByte;
-extern const GUID MetasequoiaIMEGuidLangBarPunctuation;
 
 extern const GUID MetasequoiaIMEGuidDisplayAttributeInput;
 extern const GUID MetasequoiaIMEGuidDisplayAttributeConverted;
@@ -150,21 +146,11 @@ extern const WCHAR StringDelimiter;
 extern const WCHAR ImeModeDescription[];
 extern const WCHAR ImeModeDescription02[];
 extern const WCHAR ImeModeDescription03[];
-extern const WCHAR EnglishInputModeDescription[];
-extern const int ImeModeOnIcoIndex;
-extern const int ImeModeOffIcoIndex;
 
 extern const WCHAR DoubleSingleByteDescription[];
-extern const int DoubleSingleByteOnIcoIndex;
-extern const int DoubleSingleByteOffIcoIndex;
 
 extern const WCHAR PunctuationDescription[];
-extern const int PunctuationOnIcoIndex;
-extern const int PunctuationOffIcoIndex;
 
-extern const WCHAR LangbarImeModeDescription[];
-extern const WCHAR LangbarDoubleSingleByteDescription[];
-extern const WCHAR LangbarPunctuationDescription[];
 
 inline std::vector<std::wstring> WStringCandidateList;
 inline std::wstring FindKeyCode;

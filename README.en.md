@@ -11,7 +11,7 @@
 [![Stars](https://img.shields.io/github/stars/metasequoiaime/MSIME-Windows?style=flat)](https://github.com/metasequoiaime/MSIME-Windows/stargazers)
 <!-- badges:end -->
 
-A free and open-source Chinese and Japanese input method for Windows 10 and 11, built on TSF with no legacy IMM32 path.
+A free and open-source Chinese input method for Windows 10 and 11, built on TSF with no legacy IMM32 path.
 
 This repository is the whole Windows product: the TSF text service DLL, the resident server, the conversion engine, a self-written native GUI framework (all windows, including settings, are drawn with Direct2D) and the installer. The engine was imported from [MSIME-Engine](https://github.com/metasequoiaime/MSIME-Engine) and specialized for Windows; it now lives in `engine/` as a first-party component, so a plain clone builds the product. See [`engine/UPSTREAM.md`](engine/UPSTREAM.md).
 
@@ -27,17 +27,12 @@ You need the **Microsoft Visual C++ 2015–2022 Redistributable (x64)**. The ser
 
 ## What it does
 
-- Chinese input: full pinyin, double pinyin (Xiaohe / Ziranma / Shoudao / Microsoft / Sogou / Ziguang / Zhineng ABC / Guobiao / Pinyin Jiajia), Wubi 86
-- Japanese input: romaji, with hiragana, katakana and dictionary candidates; also available as a temporary mode from Chinese
-- Helpcode (形码) filtering on pinyin schemes: six tables, single- and double-code
-- Optional cloud candidates, and AI suggestions via DeepSeek / OpenAI / SiliconFlow / Groq
-- English-Chinese glosses in the vertical candidate window
-- Mixed Chinese-English input, emoji and kaomoji, a dedicated English candidate mode
-- Local input statistics (off by default): character counts and active time stay on this machine; view and clean them under Settings → Statistics
+- Chinese full-pinyin input with autocorrect, fuzzy pinyin, long-word prefix completion and letter words
+- Optional cloud candidates, AI suggestions (Chat Completions providers and Jev) and sentence-level models
+- Candidate window skins with light and dark variants, floating toolbar and standalone emoji panel
+- Local input statistics, dictionary management and user-data sync
 - Voice input with streaming recognition and optional cleanup
-- Handwriting, on-screen keyboard, floating toolbar, clipboard history
-- User dictionary management, candidate frequency tuning, skins with light and dark variants
-
+- User dictionary learning, candidate frequency adjustment and fixed candidate positions
 ## Privacy
 
 An input method sees every keystroke, so the boundaries are stated explicitly in [PRIVACY.md](PRIVACY.md): which features reach the network, what each one sends, what the defaults are, and how to turn each off.

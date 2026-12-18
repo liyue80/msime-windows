@@ -7,7 +7,7 @@
 #include "engine/core/word_item.h"
 
 // Built once on the candidate worker. Renderers only adapt this presentation data;
-// they do not query dictionaries, derive helpcodes or decide which source gets a badge.
+// they do not query dictionaries or decide which source gets a badge.
 struct CandidateViewItem
 {
     std::string text;
@@ -18,7 +18,7 @@ struct CandidateViewItem
     bool fixed_position = false;
 };
 
-// 模糊音查询的 pinyin 保留用户实际匹配码，双拼下还会还原成双拼编码；规范全拼只在
+// 模糊音查询的 pinyin 保留用户实际匹配码；规范全拼只在
 // canonical_pinyin。旧数据缺规范字段时才回退，绝不能拿匹配码当纠正提示。
 inline const std::string &FuzzyPinyinDisplayReading(const WordItem &item)
 {

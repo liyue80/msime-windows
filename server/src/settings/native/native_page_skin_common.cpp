@@ -422,23 +422,20 @@ namespace
 {
 constexpr size_t kSampleCount = 9;
 
-// 拼音方案共用一组候选；辅助码取自 helpcode.txt（单字「首码+大写次码」，词取各字首码）。
+// 全拼输入 pin'yin 的候选示例。
 const wchar_t *kPinyinWords[kSampleCount] = {L"拼音", L"拼", L"品", L"频", L"聘", L"嫔", L"颦", L"姘", L"贫"};
-// wubi86 里 ggtt 的前九个候选，按出厂权重排列。
-// 日文罗马音 nijigen（二次元）：首选整词，其余是日文候选源对 ni 给出的读作「に」的单字汉字，按原顺序排列。
 
 struct PreviewSample
 {
     std::wstring preedit;
     const wchar_t *const *words;
-    const wchar_t *const *codes; // nullptr: 方案没有辅助码
 };
 
 
 PreviewSample SampleFor(const SettingsModel &model)
 {
     (void)model;
-    return {L"pin'yin", kPinyinWords, nullptr};
+    return {L"pin'yin", kPinyinWords};
 }
 
 // Replaced scene roots kept alive (see CandidatePreview::retired_).
@@ -503,8 +500,6 @@ void CandidatePreview::Set(const SettingsModel &model, const std::string &skinId
         msimeui::CandidateList::Item item;
         item.label = std::to_wstring(i + 1);
         item.text = sample.words[i];
-        if (options.helpcode && sample.codes)
-            item.annotation = sample.codes[i];
         items.push_back(std::move(item));
         words.push_back({sample.words[i], L""});
     }

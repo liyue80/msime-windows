@@ -24,10 +24,9 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     add_executable(test_windows_ipc_contract
-        ../engine/contracts/tests/windows_ipc_contract.cpp)
+        ../engine/contracts/tests/retained_contracts.cpp)
     target_compile_features(test_windows_ipc_contract PRIVATE cxx_std_17)
     add_test(NAME windows_ipc_contract COMMAND test_windows_ipc_contract)
-    add_subdirectory(tests)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -75,7 +74,6 @@ include_directories("./src/Header")
 include_directories("./src/IME")
 include_directories("./src/IPC")
 include_directories("./src/Key")
-include_directories("./src/LanguageBar")
 include_directories("./src/Register")
 include_directories("./src/Statistics")
 include_directories("./src/Tf")
@@ -158,9 +156,6 @@ add_library(${PROJECT_NAME} SHARED
     "./src/Key/KeyHandlerEditSession.h"
     "./src/Key/KeyStateCategory.cpp"
     "./src/Key/KeyStateCategory.h"
-    # LanguageBar
-    "./src/LanguageBar/LanguageBar.cpp"
-    "./src/LanguageBar/LanguageBar.h"
     # Register
     "./src/Register/Register.cpp"
     "./src/Register/RegKey.cpp"

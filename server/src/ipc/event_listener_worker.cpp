@@ -85,8 +85,6 @@ void PostHideCaretState()
         PostMessage(hwnd, WM_HIDE_CARET_STATE, 0, 0);
 }
 
-// 日期时间候选的右键操作按格式 ID（item.pinyin）记，不按文字：日期文本每天都变。置顶挪进学到的
-// 顺序，固定位置借用 fixed_candidate_positions；删除没有意义（格式不是词库里的行），不做。
 // The pipe server accepts clients before the candidate window exists, so an
 // activation can arrive with nowhere to deliver it. Held here until the window
 // creation path can replay it.
@@ -209,44 +207,6 @@ Task TakeNextTaskLocked()
     return task;
 }
 
-// 顶字推送后的 HideCandidate 抑制标记：CommitCandidateAndContinue 会让 DLL 提交文本并
-// 结束旧组合，TSF 随之发来 HideCandidateWnd；若 HideCandidate 处理器照常 ClearState，
-// 会把服务端刚重建好的余码组合（如「数据」顶字后剩下的 x）抹掉，用户后续按键从空组合
-// 开始组词——这正是「顶字后 x 没进组词」的根因。所有值都只在 worker 线程读写。
-// 顶字与四码唯一自动上屏都会推送，每次推送成功记一笔、每个 HideCandidate 消费一笔；
-// 不能在下一个按键时撤销：快打时下一个字母常常先于 DLL 应用推送到达服务端，那时撤销
-// 标记，随后到来的 HideCandidateWnd 就会把余码清掉。推送被 DLL 丢弃（焦点/组合纪元已变）
-// 时不会有对应的 HideCandidateWnd，所以另设一个时限，过期的记账不再压制真正的清理。
-constexpr ULONGLONG kTopCommitHideSuppressMs = 1000;
-uint64_t g_topCommitRemainderClient = 0;
-uint64_t g_topCommitRemainderEpoch = 0;
-uint32_t g_topCommitPendingHides = 0;
-ULONGLONG g_topCommitLastPushMs = 0;
-
-void NoteTopCommitPushed(uint64_t client_id, uint64_t activation_epoch)
-{
-    if (client_id != g_topCommitRemainderClient || activation_epoch != g_topCommitRemainderEpoch)
-    {
-        g_topCommitPendingHides = 0;
-    }
-    g_topCommitRemainderClient = client_id;
-    g_topCommitRemainderEpoch = activation_epoch;
-    ++g_topCommitPendingHides;
-    g_topCommitLastPushMs = GetTickCount64();
-}
-
-// 消费一笔推送记账；返回这个 HideCandidate 是否对应一次仍在时限内的顶字/自动上屏推送。
-bool ConsumeTopCommitPendingHide(uint64_t client_id, uint64_t activation_epoch)
-{
-    if (g_topCommitPendingHides == 0 || client_id != g_topCommitRemainderClient ||
-        activation_epoch != g_topCommitRemainderEpoch)
-    {
-        return false;
-    }
-    --g_topCommitPendingHides;
-    return GetTickCount64() - g_topCommitLastPushMs <= kTopCommitHideSuppressMs;
-}
-
 void WorkerThread()
 {
     // 输入节奏闸门只归这个线程：按键出队时刷新 deadline，停手到点后在同一条
@@ -329,8 +289,6 @@ void WorkerThread()
         {
             // Every task carrying an owner is rejected after a focus/session
             // transition, including UI-originated candidate actions.
-            // 这条丢弃无其他日志；排查丢键时先看这里（2026-09 曾疑似顶字丢键，探针证实
-            // 该路径并未触发，日志留作以后定位任务消失的入口）。
             CAND_DIAG_LOGF(L"task stale-dropped type={} client={} task_epoch={} current_epoch={}",
                            static_cast<int>(task.type), task.client_id, task.activation_epoch,
                            GetActivePipeClient().epoch);
@@ -408,18 +366,6 @@ void WorkerThread()
             const double queue_elapsed_ms = QueueWaitMilliseconds(task);
             CAND_DIAG_LOGF(L"task HideCandidate client={} epoch={} request={} queued_ms={:.3f}", task.client_id,
                            task.activation_epoch, task.pipe_data.request_id, queue_elapsed_ms);
-            // 顶字/自动上屏推送引发的 TSF HideCandidateWnd：余码组合还活着，绝不能 ClearState，
-            // 否则用户刚敲下的那个字母就从服务端组合里消失了。无论组合是否为空都消费一笔记账，
-            // 组合为空（用户没有抢敲）时照常走下面的清理。
-            const bool pushed_hide = ConsumeTopCommitPendingHide(task.client_id, task.activation_epoch);
-            const bool top_commit_remainder_alive = pushed_hide && !g_inputSession->get_pinyin_sequence().empty();
-            if (top_commit_remainder_alive)
-            {
-                CAND_DIAG_LOGF(L"task HideCandidate suppressed (top-commit remainder alive) client={} epoch={}",
-                               task.client_id, task.activation_epoch);
-                RequestShowCandidateWindow();
-                break;
-            }
             // Only a hide this thread delivered late can belong to a keystroke the
             // user has already typed past — that is the one worth holding briefly,
             // because a show for a later keystroke is right behind it. A hide
@@ -465,23 +411,10 @@ void WorkerThread()
                           TaskClassName(task_class), task.pipe_data.request_id, task.client_id, task.activation_epoch,
                           queue_elapsed_ms);
             }
-            // 顶字后第 4 码丢失的定位探针：DLL 侧 keydown-sent 已确认发出，若这里没打出来，
-            // 说明任务根本没进队列（reader 未收到/未入队）；打出来了但组合没变，才是 HandleImeKey 内部问题。
             CAND_DIAG_LOGF(L"task ImeKeyEvent dispatch request={} keycode=0x{:X} wch=U+{:04X} epoch={}",
                            task.pipe_data.request_id, task.pipe_data.keycode, static_cast<unsigned>(task.pipe_data.wch),
                            task.activation_epoch);
             HandleImeKey(task.client_id, task.activation_epoch, task.pipe_data.request_id);
-            break;
-        }
-
-        case TaskType::LangbarRightClick: {
-            ::ReadDataFromNamedPipe(0b001101);
-            // Snapshot the icon rect here: later key and candidate tasks reuse
-            // these globals before a deferred menu show gets replayed.
-            auto *icon = new (std::nothrow) RECT{Global::Point[0], Global::Point[1], static_cast<LONG>(Global::Keycode),
-                                                 static_cast<LONG>(Global::ModifiersDown)};
-            if (icon && !PostMessage(::global_hwnd_menu, WM_LANGBAR_RIGHTCLICK, 0, reinterpret_cast<LPARAM>(icon)))
-                delete icon;
             break;
         }
 
@@ -496,19 +429,17 @@ void WorkerThread()
                 SyncServerCapsLockState(*capsLockSnapshot);
             const bool capsLockEnabled =
                 capsLockSnapshot.has_value() ? *capsLockSnapshot : GetServerCapsLockState() != 0;
-            const bool japaneseMode = false;
             if (FanyImeUi::ShouldShowInputModeEvent(trigger, GetConfiguredCaretStateIndicatorOnFocus(), capsLockEnabled,
-                                                    imeEnabled, japaneseMode))
+                                                    imeEnabled))
             {
-                PostCaretStateBadge(FanyImeUi::InputModeBadge(imeEnabled, japaneseMode, capsLockEnabled),
+                PostCaretStateBadge(FanyImeUi::InputModeBadge(imeEnabled, capsLockEnabled),
                                     task.pipe_data.point[0], task.pipe_data.point[1]);
             }
             break;
         }
 
         case TaskType::PuncSwitch: {
-            PostCaretStateBadge(FanyImeUi::PunctuationBadge(task.pipe_data.keycode != 0, task.pipe_data.wch != 0,
-                                                            false),
+            PostCaretStateBadge(FanyImeUi::PunctuationBadge(task.pipe_data.keycode != 0, task.pipe_data.wch != 0),
                                 task.pipe_data.point[0], task.pipe_data.point[1]);
             break;
         }
@@ -964,11 +895,8 @@ void WorkerThread()
             };
             if (!g_inputSession)
                 break;
-            // 守卫和 ApplyRescoredOrder 一致：造词/译文页占着、用户已开始选词、候选页已经
-            // 不在了，都不该拿引擎结果去覆盖界面。英文输入与日语等非拼音方案没有可重排的
-            // 拼音整句，而且 PrepareCandidateList 在英文模式下会故意发出空页，直接跳过。
-            // 五笔本身没有拼音整句，但开了拼音混输时同一个混合查询会把全拼词典的整句一并
-            // 算出来（见 ImeSession::refresh_candidates 的混输分支），停手后同样要补这一次。
+            // 守卫和 ApplyRescoredOrder 一致：造词占着、用户已开始选词、候选页已经
+            // 不在了，都不该拿引擎结果去覆盖界面。非全拼方案没有可重排的拼音整句。
             const bool pinyin_sentence_scheme = g_inputSession->current_scheme_type() == SchemeType::Quanpin;
             if (!pinyin_sentence_scheme || !CanMergeAsyncCandidates() ||
                 GlobalIme::composition.creating_word.active || Global::candidate_ui.items.empty())
@@ -1090,7 +1018,7 @@ void EnqueueStoreUserPhraseTask(const std::string &pinyin, const std::string &wo
     pipe_queueCv.notify_one();
 }
 
-// Learning writes (frequency adjustments, entered English words) run on their own low-priority
+// Learning writes (frequency adjustments) run on their own low-priority
 // thread. On the worker they sat in the same FIFO as the keystrokes: every commit and fsync of the
 // user journal -- plus msime.db once a pick crosses the trigger count -- was paid before the next
 // key, and a busy disk or antivirus scan turned that into a visible stall. The writes only touch
@@ -1196,10 +1124,7 @@ void EnqueueBumpPinyinWeightTask(const std::string &key, const std::string &word
     });
 }
 
-// 快捷短语每次都现查，不进引擎的候选缓存，写完不用清缓存。
-// 英文槽位同样每次现查，写完不用清缓存。selected_index 为空表示选中的就是占槽位的英文。
-// 日期时间格式的顺序同样每次现查，写完不用清缓存。
-// 写法记录同样每次现查，写完不用清缓存。
+// 写法记录每次都现查，写完不用清缓存。
 const FanyImeIpc::RememberedSpellingLookup &RememberedSpellingFromUserJournal()
 {
     static const FanyImeIpc::RememberedSpellingLookup lookup =

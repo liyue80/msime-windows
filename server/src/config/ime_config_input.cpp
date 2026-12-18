@@ -1,4 +1,4 @@
-// 输入方案与输入行为配置：方案、中日文模式、简繁、中英切换键、双拼与五笔方案、上屏样式、辅助码、全拼纠错、模糊音和调频。
+// 输入行为配置：全拼纠错、模糊拼音、简繁、中英文状态、上屏样式和调频。
 #include "config/ime_config_internal.h"
 #include <cstdint>
 #include <iterator>

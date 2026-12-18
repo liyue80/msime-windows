@@ -20,7 +20,6 @@ selected = "#1B3B5C"
 hover = "#7D9BB940"
 text = "#050505"          
 number = "#9370DB"         
-translation = "#232424A6"
 show_selected_bar = false  
 
 [candidate.dark]
@@ -31,7 +30,6 @@ selected = "#1E3D5E"
 hover = "#7FA8D020"
 text = "#EDF2F7"
 number = "#9370DB"        
-translation = "#9FB6CC"
 
 [toolbar.light]
 background = "#E8F0F8"

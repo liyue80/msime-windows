@@ -80,7 +80,7 @@ namespace
 {
 HWND FindImeServerCandidateWindow()
 {
-    // Candidate, tray menu, and floating toolbar share the same class. FindWindow
+    // Candidate and floating toolbar share the same class. FindWindow
     // without a title often hits the toolbar, which does not apply config.
     if (const HWND hwnd = FindWindowW(L"metasequoiaime_windows", L"metaseuqoiaimecandwnd"))
     {

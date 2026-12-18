@@ -56,12 +56,6 @@ show_selected_bar = false
 selected_text = "#FFFFFF"
 selected_number = "#FFFFFF"
 # 单词 Notion Green，词性 Notion Blue；选中行是实色绿底，单词换成半透明白，词性换 Notion Yellow。
-translation = "#4DAB9A"
-translation_pos = "#529CCA80"
-translation_separator = "#4DAB9A73"
-selected_translation = "rgba(255, 255, 255, 0.8)"
-selected_translation_pos = "rgba(255, 220, 73, 0.85)"
-selected_translation_separator = "rgba(255, 255, 255, 0.3608)"
 
 [candidate.dark.menu]
 background = "#343635"
@@ -80,12 +74,6 @@ hover = "rgba(88, 185, 128, 0.16)"
 show_selected_bar = false
 selected_text = "#FFFFFF"
 selected_number = "#FFFFFF"
-translation = "#0F7B6C"
-translation_pos = "#0B6E9980"
-translation_separator = "#0F7B6C73"
-selected_translation = "rgba(255, 255, 255, 0.8)"
-selected_translation_pos = "rgba(255, 220, 73, 0.85)"
-selected_translation_separator = "rgba(255, 255, 255, 0.3608)"
 
 [candidate.light.menu]
 background = "#FBFCFA"

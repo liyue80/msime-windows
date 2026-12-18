@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <utility>
 #include "ipc.h"
-#include "ipc/candidate_display_text.h"
 #include "ipc/candidate_expansion_policy.h"
 #include "ipc/candidate_commit_guard_policy.h"
 #include "ipc/queried_candidate_arrangement_policy.h"
@@ -29,30 +28,9 @@ using namespace event_listener_detail;
 
 namespace
 {
-// The engine's local mode queries take a resolved ShuangpinProfile and default it to Xiaohe. The
-// modules this file used to call resolved the *configured* scheme instead, so every call site here
-// has to pass this explicitly: letting the default through would silently decode J mode, emoji and
-// kaomoji as Xiaohe for anyone on Ziranma, Shoudao or Microsoft shuangpin.
 std::string BuildCurrentCandidatePage();
 
 
-// 只认开关打开的那一边：英文候选的译文由英文候选那边的开关管，中文里混输的英文也一样。
-// 键的推导本身在 FanyImeIpc::CandidateTranslationQuery，发请求、组页和重绘判断共用那一份。
-// 快捷短语混进全拼/双拼的普通候选（Shift+K 模式另走
-// IsQuickPhraseInput）：按整串编码精确匹配，只在输入是纯小写字母、不在造词、光标前缀
-// 没截断时出现。整组插在第 slot 个普通候选之前，槽位由调频学出来，最大是每页候选数减一：
-// 组前面最多有这么多个普通候选。放置在繁体写法展开之前，按候选个数数；前面的候选展开出多种写法时，
-// 组在显示上随之后移，可能落到第二页。
-// 不看辅助码：双拼开着辅助码时，任何「完整音节 + 一个字母」的奇数长编码（dia = di + a）
-// 都会被认成带辅助码，按辅助码拦掉就等于这类编码永远出不来。整串精确等于用户自定义的
-// 编码时，按短语处理。
-// 日期时间混入普通候选的唤醒词，与 Shift+T 模式同一套（rq / riqi / date、sj / shijian / time、
-// xq / xingqi / week）。整串精确匹配才算：全拼直接认原始输入；双拼的整拼要按方案换算，shijian 在
-// 小鹤里打成 uijm，所以再拿换算出的全拼认一次。
-// 符号混输按整串编码查。双拼的按键串是音节码，用户要的是它读出来的全拼（小鹤 sj 是 san → ③），
-// 所以先查换算出的全拼；全拼查不到再查原始按键，alpha 这类不是音节的编码在双拼下照样能混。
-// U 模式（部件拆字反查）：唤醒键 U 之后已经输入了至少一个部件字母才算一次可查询的输入。
-// Shift+T 后面那一串按当前方案归一：双拼的整拼唤醒词（小鹤 uijm）换成全拼 shijian，其余原样。
 } // namespace
 
 namespace event_listener_detail
@@ -184,6 +162,20 @@ FanyImeIpc::CandidatePage BuildCandidatePageValue(const std::wstring &candidate_
     snapshot->selected_index_in_page = ui.selected_index_in_page;
     // 字母选词只在 V 组合且列表真是候选时成立：只剩兜底原样串时按字母选中的是同一套键，但列表不是候选。
     snapshot->letter_labels = false;
+    if (GetConfiguredDrDictEnglishPopup() && !ui.items.empty())
+    {
+        const int highlighted = ui.current_page_start() + ui.selected_index_in_page;
+        if (highlighted >= 0 && static_cast<size_t>(highlighted) < ui.items.size())
+        {
+            const WordItem &item = ui.items[static_cast<size_t>(highlighted)];
+            const bool ascii_word = !item.word.empty() &&
+                                    std::all_of(item.word.begin(), item.word.end(), [](unsigned char ch) {
+                                        return std::isalpha(ch) || ch == '\'' || ch == '-' || ch == ' ';
+                                    });
+            if (ascii_word)
+                snapshot->dr_dict_dock_word = string_to_wstring(item.word);
+        }
+    }
     snapshot->page_count = ui.current_page_count();
     snapshot->page_item_count = ui.cur_page_item_cnt;
     snapshot->has_previous_page = ui.has_prev_page();
@@ -191,7 +183,7 @@ FanyImeIpc::CandidatePage BuildCandidatePageValue(const std::wstring &candidate_
         ui.has_next_page() || (ui.is_current_page_full() && FanyNamedPipe::CanExpandCandidatesKeepingPagePosition());
     if (Global::candidate_expand_panel_open.load(std::memory_order_acquire) && !IsUiLessMode())
     {
-        // 展开面板只显示文字，徽标、辅助码与译文仍只在首行（当前页）上。
+        // 展开面板只显示文字，徽标与说明文字仍只在首行（当前页）上。
         const size_t start = static_cast<size_t>(ui.current_page_start() + ui.current_page_count());
         const size_t end = (std::min)(ui.items.size(), start + kExpandedCandidateLimit);
         snapshot->expanded_start = static_cast<int>(start);
@@ -215,7 +207,7 @@ FanyImeIpc::CandidatePage BuildPublishableCandidatePage()
 {
     RefreshJevSelection();
     const std::string candidate_string = BuildCurrentCandidatePage();
-    // Host-drawn UI wants plain words (Microsoft IME style), not helpcodes.
+    // Host-drawn UI wants plain words (Microsoft IME style).
     const std::wstring published = IsUiLessMode() ? BuildUiLessCandidatePageW() : string_to_wstring(candidate_string);
     return BuildCandidatePageValue(published);
 }
@@ -273,8 +265,8 @@ namespace
 // 当前候选列表按哪种字形显示：PrepareCandidateList 组页、RespellCandidatesForCharacterSetChange 切换字形时记下。
 // 只在任务线程上读写。
 std::string g_candidate_list_character_set;
-// PrepareCandidateList 组页时这张列表有没有按字形展开写法（简拼与普通拼音的候选有，V 模式、日期时间、
-// Y 模式原文、补的整串候选这些没有）。没有展开的列表切换字形时不换写法。只在任务线程上读写。
+// PrepareCandidateList 组页时这张列表有没有按字形展开写法（普通拼音候选有，原文和补的整串候选
+// 没有）。没有展开的列表切换字形时不换写法。只在任务线程上读写。
 bool g_candidate_list_spelled_by_character_set = false;
 
 FanyImeIpc::OriginalInputState CurrentOriginalInputState()
@@ -402,9 +394,6 @@ std::string CandidateDatabaseKey(const WordItem &item, const std::string &contex
 
 std::pair<std::string, std::string> RankingKeysForCandidate(const WordItem &item)
 {
-    // 混输组合里五笔候选与拼音候选共存，按候选自己的方案选键：五笔候选写码表（context 是带版本前缀的码，
-    // entry 是码表里的码），拼音候选写拼音词典。此时 CurrentRankingContextKey() 从 get_quanpin()
-    // 取到的正是那串字母的拼音上下文，可以直接用。
     const std::string context_key = CurrentRankingContextKey();
     return {context_key, CandidateDatabaseKey(item, context_key)};
 }
@@ -436,11 +425,7 @@ class CandidateBuildTimer
     std::chrono::steady_clock::time_point last_ = start_;
 };
 
-// 与 PrepareCandidateList 发混输请求时同一套条件：开关关了、光标截断了整串时，这些行本来就不会再查回来。
-// 普通候选的固定位置。五笔会话里五笔候选与（混输时追加的）拼音候选各按自己的上下文结算，分区规则与引擎
-// InputSession::apply_candidate_positions 一致：五笔候选的上下文是带版本前缀的码（与写入时
-// RankingKeysForCandidate 同一个键），不能拿码去按拼音切分；拼音候选照旧用拼音上下文。两区各自排好后按
-// 「五笔在前、拼音在后」拼回，同词只留五笔那份。
+// 普通候选的固定位置：按当前拼音上下文结算，与引擎的候选位置应用规则一致。
 static void ApplyFixedPositionsToQueriedCandidates(std::vector<WordItem> &items)
 {
     const std::string user_db = user_dictionary::default_user_db_path();
@@ -540,7 +525,7 @@ bool EnsureCandidatePageForComposition(uint64_t client_id, uint64_t activation_e
 
 namespace
 {
-// 只换当前列表的写法，不重新组页：翻页扩展出的候选、已插入的云和 AI 候选、混输结果按原来的先后顺序留着。
+// 只换当前列表的写法，不重新组页：翻页扩展出的候选和已插入的云与 AI 候选按原来的先后顺序留着。
 // 写法全归列表里别的底词的候选（「余」「馀」同在列表时的「馀」）切到繁体时不出现，切回简体也找不回来，
 // 要到下一次组页。高亮回到切换前那个底词的写法组组首，新列表里没有它时落在第一页第一项。
 void RespellCandidateListKeepingHighlight(const std::string &character_set)
@@ -562,8 +547,6 @@ bool RespellCandidatesForCharacterSetChange()
 {
     if (!g_inputSession || Global::candidate_ui.items.empty() ||
         g_candidate_list_character_set == GetConfiguredCharacterSet())
-        return false;
-    if (!FanyImeIpc::CandidateListFollowsCharacterSet(false, false, false))
         return false;
     const FanyImeIpc::CandidateUiOwner owner = SnapshotCandidateUiOwner();
     if (!owner || !IsPipeActivationCurrent(owner.client_id, owner.activation_epoch))

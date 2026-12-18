@@ -103,14 +103,13 @@ RuntimePaths prepare_runtime_paths(const std::filesystem::path &resources, const
     const auto marker = result.dictionaries / ".ready";
     if (std::filesystem::exists(marker))
     {
-        for (const auto *name : {assets::main_dictionary, assets::english_dictionary})
+        for (const auto *name : {assets::main_dictionary})
             if (!std::filesystem::is_regular_file(result.dictionary(name)))
                 throw std::runtime_error("Incomplete runtime dictionary generation");
         // A host can switch back to a previously prepared generation. Replay the current
         // journal again so changes learned on a newer generation survive that switch.
         const auto replay = user_dictionary::replay(path_to_utf8(result.user(assets::user_journal)),
-                                                    path_to_utf8(result.dictionary(assets::main_dictionary)),
-                                                    path_to_utf8(result.dictionary(assets::english_dictionary)));
+                                                    path_to_utf8(result.dictionary(assets::main_dictionary)));
         if (replay.failed || !replay.error.empty())
             throw std::runtime_error("Runtime dictionary replay failed: " + replay.error);
         return result;
@@ -122,11 +121,10 @@ RuntimePaths prepare_runtime_paths(const std::filesystem::path &resources, const
         throw std::runtime_error("Runtime dictionary staging directory already exists");
     try
     {
-        for (const auto *name : {assets::main_dictionary, assets::english_dictionary})
+        for (const auto *name : {assets::main_dictionary})
             copy_database(resources / name, stage / name);
         const auto replay = user_dictionary::replay(path_to_utf8(result.user(assets::user_journal)),
-                                                    path_to_utf8(stage / assets::main_dictionary),
-                                                    path_to_utf8(stage / assets::english_dictionary));
+                                                    path_to_utf8(stage / assets::main_dictionary));
         if (replay.failed || !replay.error.empty())
             throw std::runtime_error("Runtime dictionary replay failed: " + replay.error);
         std::ofstream ready(stage / ".ready");

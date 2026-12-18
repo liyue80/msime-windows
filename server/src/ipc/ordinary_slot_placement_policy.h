@@ -19,6 +19,7 @@ constexpr bool IsOrdinaryCandidateSource(CandidateSource source) noexcept
     {
     case CandidateSource::CloudSuggestion:
     case CandidateSource::AiSuggestion:
+        return false;
     default:
         return true;
     }
@@ -27,7 +28,7 @@ constexpr bool IsOrdinaryCandidateSource(CandidateSource source) noexcept
 namespace detail
 {
 // 写法组：同一底词的繁体写法（variant_rank > 0 的项）归到它前面最近的、来源与 latin_word 都和它相同的组首，
-// 没有时归最近的组首；没展开的候选自成一组。异步候选（云、AI、日期时间、英文）按下标插进已展开写法的列表时
+// 没有时归最近的组首；没展开的候选自成一组。异步候选（云、AI）按下标插进已展开写法的列表时
 // 可能落在组中间，它们的来源与组里的写法不同，不会把组切开。
 inline bool IsSpellingGroupHead(const std::vector<WordItem> &items, size_t index)
 {
@@ -360,7 +361,7 @@ inline bool KeepsFirstPage(const std::vector<Anchor> &anchors, size_t guarded, c
  * 从 items 里取出 take 选中的写法组，按原来的先后返回。take 按列表先后对每个没固定位置的写法组的组首各调用
  * 一次，固定了位置的组首不问 take、不取出；写法组中间插进了别的候选时，整组照样一起取出（分组见
  * detail::IsSpellingGroupHead）。
- * 固定了位置的候选与非普通来源的候选（云、AI、英文、emoji 等）连同写法组留在原下标，其余普通候选往前补位：
+ * 固定了位置的候选与非普通来源的候选（云、AI）连同写法组留在原下标，其余普通候选往前补位：
  * 对组页时的引擎结果，这等于在不含这些项的列表上做 apply_fixed_positions；对 PlaceInOrdinarySlots 摆过的
  * 列表，取出的正是摆进去的那一段时，这还原出摆之前的列表。什么都没取出时 items 不变。
  */
@@ -413,14 +414,14 @@ std::vector<WordItem> TakeOutKeepingFixedInPlace(std::vector<WordItem> &items, P
 }
 
 /**
- * 把 group（字母词按引擎给的先后、各带自己的写法，末尾可接首个混输符号）放进 items 里普通候选的位置，只移动
+ * 把 group（字母词按引擎给的先后、各带自己的写法）放进 items 里普通候选的位置，只移动
  * group 自己：首选（第一个普通来源的候选）、非普通来源的候选与固定了位置的候选都停在原下标，其余普通候选
  * 保持先后、依次顺延，写法组不拆开。
  * group 的第一组整组放在首页（每页 page_size 个，0 表示整张列表算一页）里能放下它的最靠后的一段连续普通位置：
  * 它从首页上某个普通组（首选除外）的开头起，整组在首页，放下它与后面各组之后首页上的对照项都还在原下标。
  * 第一组只有一项时，这就是首页里除首选外最后一个普通候选的位置。首页上没有这样一段时，整段排在首页上最后
  * 一个普通组之后。其余组紧跟在第一组后面的普通位置上。首页之后的写法组跨过对照项的原下标时，对照项让到组
- * 后面。首页之后、最后一个普通来源的组后面那一串（其余英文、其余 emoji、颜文字、其余日期格式）留在列表末尾，
+ * 后面。首页之后、最后一个普通来源的组后面那一串（云、AI 等异步候选）留在列表末尾，
  * 先后不变。
  */
 inline void PlaceInOrdinarySlots(std::vector<WordItem> &items, std::vector<WordItem> group, size_t page_size)

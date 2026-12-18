@@ -32,7 +32,6 @@ namespace ime_config_detail
 
 namespace
 {
-std::string g_session_backend = "legacy";
 } // namespace
 
 namespace ime_config_detail
@@ -66,19 +65,9 @@ std::atomic_bool g_statistics_enabled{false};
 // 统计保留策略（forever|30d|90d|180d|365d），默认永久保留。
 std::string g_statistics_retention = "forever";
 std::string g_candidate_text_color = "auto";
-// 五笔拼音混输是独立开关：同一串字母同时给五笔码表和全拼，五笔候选在前。与 z 键角色无关。
-// 混输时在拼音候选后显示该词的五笔全码，方便学五笔。默认关闭：新增显示内容不改变升级用户的现有观感。
 // 造词时 Esc 只清掉还没选的拼音、保留已选的词（小狼毫风格），第二次 Esc 才整体取消。默认关闭。
 bool g_escape_keeps_selected_word = false;
-// 回车上屏英文时顺带写入英文词库。默认开启，保持原有行为。
-// 英文候选模式下空格、数字键或鼠标上屏后自动补一个空格。默认开启。
-// 英文候选模式下在高亮候选下方显示音标与释义。默认开启。
-// 五笔 z 键角色两态：off | wildcard。非法值回落 off（升级用户零变化）。
-// 四码唯一自动上屏与顶字是两个独立开关，与混输、z 键角色都无关：前者决定第四键落下即上屏，
-// 后者决定完整四码后再敲字母时是否上屏首选并把字母留作下一组合开头。两者默认都开，
-// 保持开关落地前的无条件行为，升级用户零感知。
 std::string g_tsf_preedit_style = "raw";
-// 双拼方案下行内 / 候选窗预编辑显示转换后的全拼（原始按键去掉分词符号），默认关闭。
 // The legacy single "quanpin.autocorrect" key is deliberately not read anymore:
 // all four correction types default to off and users opt in from the settings page.
 // The two legacy switches may still be set by users who had them on; the deletion and
@@ -426,8 +415,6 @@ bool LoadImeConfig()
             const std::string color = tbl["appearance"]["cand_text_color"].value_or(std::string("auto"));
             g_candidate_text_color = color.empty() ? "auto" : color;
         }
-        g_session_backend = tbl["input"]["session_backend"].value_or(std::string("legacy"));
-
         const std::string character_set = tbl["input"]["character_set"].value_or(std::string("simplified"));
         g_character_set = character_set == "traditional" ? "traditional" : "simplified";
         {
@@ -1122,9 +1109,4 @@ bool ReloadImeConfigIfChanged()
 const std::filesystem::path &GetImeConfigPath()
 {
     return g_config_path;
-}
-
-const std::string &GetConfiguredSessionBackend()
-{
-    return g_session_backend;
 }

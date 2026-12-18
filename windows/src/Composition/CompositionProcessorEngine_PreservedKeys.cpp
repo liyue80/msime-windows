@@ -8,7 +8,6 @@
 #include "Globals.h"
 #include "FanyDefines.h"
 #include "Compartment.h"
-#include "LanguageBar.h"
 #include "RegKey.h"
 #include "define.h"
 #include <msctf.h>
@@ -94,16 +93,6 @@ void CCompositionProcessorEngine::SetupPreserved(_In_ ITfThreadMgr *pThreadMgr, 
         preservedKeyImeMode03,                          //
         Global::ImeModeDescription03,                   //
         &_PreservedKey_IMEMode03                        //
-    );
-
-    TF_PRESERVEDKEY preservedKeyEnglishInputMode;
-    preservedKeyEnglishInputMode.uVKey = 'E';
-    preservedKeyEnglishInputMode.uModifiers = TF_MOD_CONTROL | TF_MOD_SHIFT;
-    SetPreservedKey(                                           //
-        Global::MetasequoiaIMEGuidEnglishInputModePreserveKey, //
-        preservedKeyEnglishInputMode,                          //
-        Global::EnglishInputModeDescription,                   //
-        &_PreservedKey_EnglishInputMode                        //
     );
 
     TF_PRESERVEDKEY preservedKeyDoubleSingleByte;
@@ -253,10 +242,6 @@ BOOL CCompositionProcessorEngine::IsPreservedKeyEligible(REFGUID rguid)
     if (IsEqualGUID(rguid, _PreservedKey_IMEMode03.Guid))
     {
         return hotkeys.ctrl && CheckShiftKeyOnly(&_PreservedKey_IMEMode03.TSFPreservedKeyTable);
-    }
-    if (IsEqualGUID(rguid, _PreservedKey_EnglishInputMode.Guid))
-    {
-        return CheckShiftKeyOnly(&_PreservedKey_EnglishInputMode.TSFPreservedKeyTable);
     }
     if (IsEqualGUID(rguid, _PreservedKey_DoubleSingleByte.Guid))
     {

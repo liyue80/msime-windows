@@ -5,6 +5,9 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 function Resolve-Iscc {
+    if ($env:MSIME_ISCC -and (Test-Path -LiteralPath $env:MSIME_ISCC -PathType Leaf)) { return $env:MSIME_ISCC }
+    $localTools = Join-Path $PSScriptRoot '../../../tools/InnoSetup674/ISCC.exe'
+    if (Test-Path -LiteralPath $localTools -PathType Leaf) { return $localTools }
     $command = Get-Command 'ISCC.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($command) { return $command.Source }
     foreach ($version in @(7, 6)) {

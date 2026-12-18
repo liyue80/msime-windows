@@ -1,17 +1,8 @@
-# Shared input session
+# 共享输入会话
 
-`EngineInputSession` adapts Windows key types and persisted settings to Engine `metasequoia::InputSession`.
-The old Shuangpin session implementation is removed; stored `legacy` backend values resolve to the same
-shared engine. Scheme profiles remain explicit constructor inputs.
+`EngineInputSession` 把 Windows 按键类型和持久化设置适配到引擎的 `metasequoia::InputSession`。
+会话使用全拼方案，负责按键推进、音节切分、候选存储、云候选查询准备和引擎缓存状态。
 
-The shared session owns composition advancement, canonical phrase progress, cloud query preparation,
-candidate storage and engine cache state. Radical (U), date/time, quick phrases, emoji, kaomoji and super-jianpin
-queries all delegate to Engine local-mode APIs. Windows keeps focus epochs, key swallowing, TSF insertion,
-worker scheduling and UI ownership. In particular, delayed insertion/learning runs on the existing Windows
-queues; moving query algorithms does not make those operations synchronous on the pipe thread.
+Windows 侧保留焦点代次、按键吞噬、文本服务插入、后台任务调度和界面所有权。异步查询结果、学习、删除和固定位置修改在既有的 Windows 队列上执行，普通输入线程不被阻塞。
 
-Portable clients use character/command calls. Asynchronous hosts use the advanced selection transition and
-phrase-progress API on the same class; the host chooses when to insert text and reset a completed sequence.
-Regression coverage includes partial selection with manual delimiters, canonical readings across multiple
-selections, unknown-reading suppression, stale online results, and seven/eight/nine-syllable dictionary replay.
-The Windows suite additionally exercises real dictionaries and each supported Shuangpin profile.
+便携端通过字符和命令接口驱动会话；异步宿主使用同一类上的候选选择切换和词组进度接口，自行决定何时插入文本以及何时重置完成的输入序列。

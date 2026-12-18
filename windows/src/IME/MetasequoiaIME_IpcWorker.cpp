@@ -34,11 +34,6 @@ bool CMetasequoiaIME::_PostServerCandidateCommit(_In_z_ const WCHAR *candidateTe
     return _PostServerTextDelivery(WM_CommitCandidate, candidateText);
 }
 
-bool CMetasequoiaIME::_PostServerCandidateCommitAndContinue(_In_z_ const WCHAR *payload)
-{
-    return _PostServerTextDelivery(WM_CommitCandidateAndContinue, payload);
-}
-
 bool CMetasequoiaIME::_PostServerInsertText(_In_z_ const WCHAR *text)
 {
     return _PostServerTextDelivery(WM_InsertText, text);
@@ -366,7 +361,6 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
 
         bool validFrame = true;
         if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitCurCandidate ||
-            buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitCandidateAndContinue ||
             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InsertText ||
             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InsertVoiceText ||
             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CancelVoiceComposition ||
@@ -424,12 +418,6 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationDirectDigitChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationDirectLetterChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PairedPunctuationChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MicrosoftShuangpinChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeSemicolonChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeUppercaseChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TrilingualCycleChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::StatisticsEnabledChanged ||
@@ -447,8 +435,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             }
             validFrame = hasTerminator && (buf.data[0] == L'0' || buf.data[0] == L'1') && buf.data[1] == L'\0';
         }
-        if (validFrame && (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PunctuationLockChanged ||
-                           buf.msg_type == Global::DataToTsfWorkerThreadMsgType::VModeChanged))
+        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PunctuationLockChanged)
         {
             bool hasTerminator = false;
             for (const wchar_t ch : buf.data)
@@ -500,13 +487,6 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             // worker pipe.
             validFrame = hasTerminator && buf.data[0] != L'\0' && end && *end == L'\0';
         }
-        if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateInstallerReady)
-        {
-            // Retired opcode: the DLL never prompts inside the host while the user is typing.
-            // An older Server may still send it; drop it below as a soft frame without
-            // touching the pipe.
-            validFrame = false;
-        }
 
         if (!validFrame)
         {
@@ -524,33 +504,20 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationDirectDigitChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationDirectLetterChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PairedPunctuationChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MicrosoftShuangpinChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeSemicolonChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeUppercaseChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EndHelpcodeTriggersChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EnumerationCommaKeysChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::HorizontalArrowSelectionChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeEndTriggerChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingHelpcodeKeysChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TrilingualCycleChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::StatisticsEnabledChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::AiContextUploadChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PunctuationLockChanged ||
-                buf.msg_type == FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::VModeChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PipeReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FocusSessionReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitVoiceComposition ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CancelVoiceComposition ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CancelComposition ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UiLessCandidatesChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateInstallerReady)
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UiLessCandidatesChanged)
             {
                 continue;
             }
@@ -588,13 +555,6 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             if (pIME->_workerCommitReady.load(std::memory_order_acquire))
             {
                 pIME->_PostServerCandidateCommit(buf.data);
-            }
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitCandidateAndContinue)
-        {
-            if (pIME->_workerCommitReady.load(std::memory_order_acquire))
-            {
-                pIME->_PostServerCandidateCommitAndContinue(buf.data);
             }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InsertText)
@@ -725,7 +685,6 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             const HWND ownerWindow = pIME->_msgWndHandle;
             if (ownerWindow && IsWindow(ownerWindow))
             {
-                PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 1, 0);
                 // Covers the threads whose key sink did not see the press.
                 PostMessage(ownerWindow, WM_SyncCapsLockPunctuation, capsLockEnabled ? 1 : 0, 0);
             }

@@ -27,7 +27,6 @@ floating_toolbar_fullwidth = true
 floating_toolbar_punctuation = true
 floating_toolbar_character_set = true
 floating_toolbar_emoji = true
-floating_toolbar_screen_keyboard = false
 floating_toolbar_settings = true
 # 悬浮工具栏用户缩放（相对系统 DPI），可选：0.75 / 1.0 / 1.25 / 1.5
 floating_toolbar_scale = 1.0
@@ -53,34 +52,6 @@ paging_mouse_wheel = false
 candidate_arrow_navigation = true
 # 横排候选时左右方向键移动高亮：光标在拼音串尾时右键移高亮，左键回到第一个候选后再按才移动光标（默认关闭）
 candidate_horizontal_arrow_navigation = false
-# 中文输入状态下显示英文前缀候选
-cn_en_mixed_input = true
-# 中英混输触发所需的最少字母数，范围 1–8
-cn_en_mixed_input_min_chars = 2
-# 首页最多展示的英文候选数，范围 1–3；保留中文首选，小候选页会减少英文项
-cn_en_mixed_input_first_page_count = 1
-# 在竖排候选窗口中把中文候选译成 [tencent_tmt].target_language 所选语种（每项最多两个简短释义）
-candidate_translations = false
-# 把英文候选（英文候选模式与中文里混输的英文）译成 [translation].english_target_language 所选语种
-english_candidate_translations = false
-# 在候选译文中显示 n.、v. 等词性标记，关闭后仅显示释义
-candidate_translation_show_pos = true
-# 候选译文只显示第一条释义，关闭时最多显示两条
-candidate_translation_single_sense = false
-# 中文候选的目标语种是英语时，在英文译文前显示它的音标（english.db 的 en_ipa）
-candidate_translation_phonetics = false
-# 英文候选的译文是否显示词性、只显示第一条释义；与上面中文候选那两项分开设
-english_candidate_translation_show_pos = true
-english_candidate_translation_single_sense = false
-# 英文候选（英文候选模式与中文里混输的英文）显示音标（english.db 的 en_ipa），不依赖 english_candidate_translations；
-# 词典里的音标与释义由停靠在候选窗旁的 DR Dict 弹窗显示，见 [dr_dict].english_popup
-english_candidate_phonetics = false
-# 中文输入状态下输入恰好等于 emoji 关键词时显示 emoji 候选（排在候选项列表最后，不做前缀匹配）
-emoji_mixed_input = false
-# 中文输入状态下显示颜文字前缀候选（排在 emoji 之后）
-kaomoji_mixed_input = false
-# 中文输入状态下输入恰好等于符号编码（alpha、infinity、szq、xl，数字读音 yi → ① ⑴ ⒈，标点读音 dian → · 、、shuminghao → 《》 〈〉）时显示符号候选，首个紧跟首选，其余排在颜文字之后
-symbol_mixed_input = false
 # 云候选
 cloud_candidates = true
 # TODO: 极简模式。极简模式下，候选窗口使用 d2d 绘制，界面只作展示候选项，无其他功能。
@@ -137,78 +108,12 @@ sentence_collocation_non_penalty = -6.0
 sentence_collocation_weak_penalty = -100.0
 sentence_collocation_rear_penalty = -18.0
 
-#
-# 腾讯云机器翻译（候选项本地词库未命中时的补全）
-# enabled 布尔仅为旧版兼容保留，实际生效方由 [translation].provider 决定。
-#
-[tencent_tmt]
-enabled = false
-secret_id = ""
-secret_key = ""
-region = "ap-guangzhou"
-# 候选词翻译/背单词目标语种：en / fr / ja / es / ru / de / ko / th / vi / it
-target_language = "en"
-
-#
-# 阿里云机器翻译（通用版）。secret_id / secret_key 填 AccessKey ID 与 AccessKey Secret。
-# enabled 仅为旧版兼容保留，实际生效方由 [translation].provider 决定。
-#
-[aliyun_mt]
-enabled = false
-secret_id = ""
-secret_key = ""
-
-#
-# 自定义 DeepLX 兼容翻译服务。endpoint 必须填写完整的 POST 接口地址。
-# api_key 留空时不发送 Authorization 请求头。
-#
-[custom_translation]
-enabled = false
-endpoint = ""
-api_key = ""
-
-#
-# 小牛翻译（NiuTrans）机器翻译。app_id 与 apikey 在“控制台->API应用”中查看。
-# enabled 布尔仅为旧版兼容保留，实际生效方由 [translation].provider 决定。
-#
-[niutrans]
-enabled = false
-app_id = ""
-apikey = ""
-
-#
-# 哔哩哔哩 Index-Translate 免费翻译接口（https://index-translate.bilibili.com），不需要凭据。
-# model 可选 Index-Translate-2B | Index-Translate-9B | Index-Translate-35B-A3B。
-#
-[bilibili_translate]
-model = "Index-Translate-2B"
-
-#
-# 候选词翻译当前生效的在线提供方：bilibili | tencent | aliyun | niutrans | custom | ai。
-# bilibili 是出厂默认；ai 表示复用 AI 辅助当前服务商的接口地址、Token 与模型。
-# 留空表示按 [tencent_tmt]/[aliyun_mt]/[custom_translation]/[niutrans] 的旧 enabled 布尔自动推导，
-# 在设置页选择过一次后会写入具体值。
-#
-[translation]
-provider = "bilibili"
-# 英文候选译成的语种：zh / fr / ja / es / ru / de / ko / th / vi / it。中文优先用本地词库
-english_target_language = "zh"
-# 英文候选用的在线翻译服务，取值同 provider；英文与中文候选可以选不同的服务，各家凭据共用
-english_provider = "bilibili"
-
-#
-# 网络代理：云输入、模型下载、AI 联想、翻译、语音识别等需要联网的功能共用。
-# proxy_mode：system 跟随系统代理设置 / none 不使用代理（直连）/ custom 使用下面的 HTTP 代理。
-# proxy_server：custom 模式的 HTTP 代理地址，形如 127.0.0.1:7890；留空时按 system 处理。
-#
 [network]
 proxy_mode = "system"
 proxy_server = ""
 [frequency_adjustment]
 # disabled / pin / halve / linear / promote
 mode = "promote"
-# 五笔候选的调频方式，取值同上，默认关闭（保持码表固定码序）；触发频次与线性步长两边共用
-wubi_mode = "disabled"
 # 每选中几次执行一次调频，范围 1~10
 trigger_count = 1
 # 线性调频每次前移数量，范围 1~10
@@ -261,22 +166,15 @@ theme_mode = "system"
 settings_window_linger = "off"
 # 打开设置窗口时先显示居中的齿轮启动画面，再淡入主界面
 settings_launch_animation = true
-# 发现新版本时由后台自动下载安装包并校验 SHA256。关闭后只在关于页提示新版本。
-# 后台只在输入法进程运行时工作，且只对正式版生效，nightly 与 dev 构建不参与。
-auto_download_update = false
 # 分表面主题，可选："follow", "dark", "light"（follow = 跟随 theme_mode）
 theme_settings = "follow"
 theme_cand = "follow"
 theme_ftb = "follow"
 theme_menu = "follow"
 theme_emoji = "follow"
-theme_screen_keyboard = "follow"
-theme_handwriting = "follow"
 theme_voice = "follow"
 # 字体（中文）
 font = "Noto Sans SC"
-# 英文字体（拉丁字母优先使用；汉字仍回落到 font）
-english_font = "Segoe UI"
 # 缺省字体，如果系统中没有找到指定字体，则使用缺省字体
 default_font = "Microsoft YaHei"
 # 主字体缺字时依次使用这些补充字体，最后回落到系统字体；[] 表示仅使用系统回落。
@@ -310,8 +208,6 @@ candidate_skin = "fluent"
 #   pinyin -> 显示分词预编辑（与候选框当前行为一致）
 #   empty  -> 隐藏顶部预编辑行
 candidate_window_preedit_style = "pinyin"
-# 双拼方案下候选窗预编辑显示转换后的全拼分词（ni'hao），关闭时显示双拼原串
-candidate_window_preedit_shuangpin_quanpin = false
 # 固定排位候选词是否显示徽标
 candidate_fixed_badge = true
 # 固定排位候选词徽标样式，可选："paperclip", "pushpin", "dot"
@@ -323,24 +219,6 @@ candidate_ai_badge_style = "robot"
 #   pinyin -> 分词后的拼音序列（Server 回包 Preedit）
 #   empty  -> 行内不显示预编辑
 tsf_preedit_style = "raw"
-# tsf_preedit_style = "pinyin"
-# tsf_preedit_style = "empty"
-# 双拼方案下行内预编辑显示转换后的全拼：raw 显示不带分词符号的全拼（nihao），pinyin 显示带分词符号的全拼（ni'hao）
-tsf_preedit_shuangpin_quanpin = false
-
-#
-# Language bar
-# 语言栏
-#
-[language_bar]
-# 总开关：是否在任务栏语言栏（输入法指示器旁）显示任何按钮。关闭后下面三个子开关一并隐藏，且不注册任何语言栏按钮。
-enabled = true
-# 是否在任务栏语言栏（输入法指示器旁）显示中/英模式按钮
-show_ime_mode = true
-# 是否在任务栏语言栏显示全/半角按钮
-show_double_single_byte = true
-# 是否在任务栏语言栏显示中文标点按钮
-show_punctuation = true
 
 #
 # Input
@@ -376,55 +254,9 @@ punctuation_lock = "follow"
 # Vim 模式：在列出的应用里，交给应用的无修饰键 Esc 同时把输入法切到英文。按可执行文件名匹配，不区分大小写，
 # 例如 ["Code.exe", "gvim.exe"]；终端里的 Vim 需填终端宿主，同一终端内的其他程序也会受影响
 vim_mode_apps = []
-# 组合说明：
-#   legacy + shuangpin -> 使用旧版双拼会话实现（当前最稳定）
-#   legacy + quanpin   -> 自动切换为新版引擎全拼会话
-#   engine + shuangpin -> 使用新版引擎双拼会话
-#   engine + quanpin   -> 使用新版引擎全拼会话
-#   任意 backend + wubi -> 使用新版引擎五笔会话
-# 会话后端，可选："legacy", "engine"
-# Historical "legacy" values are accepted as an alias for the shared engine.
-session_backend = "engine"
-# 输入模式，可选："chinese", "japanese"。切换模式时保留各语言上次使用的方案。
-mode = "chinese"
-# 输入方案，可选："quanpin", "shuangpin", "wubi"
-schema = "shuangpin"
-# schema = "quanpin"
-# schema = "wubi"
-# engine + shuangpin 时的 preedit 显示方式，可选："quanpin", "shuangpin"
-#   quanpin   -> 预编辑显示转换后的全拼分词
-#   shuangpin -> 预编辑显示原始双拼输入串
-shuangpin_preedit_mode = "shuangpin"
-# 双拼方案，可选："xiaohe", "ziranma", "shoudao", "microsoft", "sogou", "ziguang", "zhinengabc", "guobiao", "pinyinjiajia"
-# 或 "custom/<文件名>"（数据目录 shuangpin\custom\<文件名>.toml 中的自定义方案，写法见 docs/custom-shuangpin.example.toml）
-# shuangpin_schema = "xiaohe"
-shuangpin_schema = "xiaohe"
-# 五笔码表版本，可选："wubi86"（86 五笔）、"wubi98"（98 五笔）、"wubixsj"（新世纪五笔）
-wubi_schema = "wubi86"
-# 五笔拼音混输：同一串字母同时给五笔码表和全拼，五笔候选在前、拼音候选按权重追加在后
-wubi_mixed_pinyin = false
-# 混输时在拼音打出的候选后显示该词的五笔全码（如「中 khk」），边打拼音边看五笔怎么敲
-# 只作用于候选窗显示，不改排序、不改上屏；五笔码表命中的候选行本身不重复显示码
-wubi_code_hint = false
-# 五笔 z 键角色，可选："off", "wildcard"：
-#   off      -> z 不进码（默认）
-#   wildcard -> z 匹配码表中该位置的任意一个字母（含首位）
-wubi_z_mode = "off"
-# 五笔四码唯一时自动上屏：敲满四码且码表只给一个候选，第四键落下即上屏，不必再按空格
-wubi_four_code_auto_commit = true
-# 五笔顶字：完整四码后再敲一个字母时上屏首选，并把这个字母留作下一组合开头
-# 关闭只在混输开启时生效：第五个字母并入混输串；混输关闭时该字母无处容纳，仍按顶字上屏首选，不会丢字
-wubi_fifth_code_top_commit = true
-# 日语方案，当前支持："romaji"
-japanese_schema = "romaji"
 # 造词时按 Esc：true 只清掉还没选的拼音、保留已选的词，再按一次才整体取消（小狼毫风格）；false 直接整体取消
 escape_keeps_selected_word = false
-# 回车上屏英文时把该英文单词写入英文词库，下次可作为候选
-enter_learns_english_word = true
-# 英文候选模式（Ctrl+Shift+E）下用空格、数字键或鼠标上屏英文候选后自动补一个空格；
-# 回车与标点上屏不补，数字开头或以撇号结尾的词也不补
-english_commit_with_space = true
-# 模糊音，全拼与双拼均生效；默认全部关闭，升级用户零行为变化
+# 模糊音，全拼生效；默认全部关闭
 # 总开关：关闭时所有规则不生效，已选规则保留，便于临时停用后恢复
 fuzzy_pinyin = false
 # 播种标记（内部键，勿手改）：首次启用总开关时自动置位；缺失会被升级合并丢弃，导致误重播种
@@ -443,76 +275,6 @@ fuzzy_in_ing = false
 fuzzy_ian_iang = false
 fuzzy_uan_uang = false
 
-#
-# Helpcode
-# 辅助码
-#
-[helpcode]
-# 双拼辅助码
-shuangpin_helpcode = true
-# 双拼辅助码方案，可选："lantian", "ziranma", "shouyou2_0", "shouyouplus", "xiaohe", "jiajia"，
-# 或 "custom/<文件名>"（数据目录 helpcodes\custom\<文件名>.txt 中的自定义方案）
-shuangpin_helpcode_schema = "ziranma"
-# 是否在候选窗口中显示双拼辅助码
-show_sp_helpcode_in_candidate_window = true
-# 双拼末尾辅助码直接触发：音节后直接接辅码，完整音节后多一个键是单码（如 ulpbx），末尾两键带大写是
-# 双码（如 ulpbxY）。关闭后改由下面的触发键引导（间接），不敲触发键时末尾的字母一律按拼音读
-shuangpin_helpcode_direct = true
-# 末尾辅助码间接触发时的触发键，可多选：反引号（`）、分号（;）和大写字母。触发键后接一到两个辅码，
-# 大小写均可（如 ulpb;xy）；大写字母触发时第一码敲成大写（如 ulpbXy）。辅码要在输入串末尾，一码重排、
-# 两码筛选。与句中辅助码的触发键互斥：设置页勾上一边的某个键会取消另一边的同一个键，另一边因此一个
-# 不剩时它的引导键不生效；两边都写成 true 时归句中辅助码
-shuangpin_helpcode_trigger_backtick = false
-shuangpin_helpcode_trigger_semicolon = true
-shuangpin_helpcode_trigger_uppercase = false
-# 双拼句中辅助码：在完整音节后敲反引号（`），后面的字母筛这个音节上的字。第一码大小写均可，
-# 第二码要用大写才参与筛选（如 ulpb`xY），之后可以接着打。整句候选会带着锁住的字重新打分
-shuangpin_mid_sentence_helpcode = false
-# 句中辅助码的触发键，可多选：反引号（`）和分号（;）。微软/搜狗/紫光双拼里分号还是 ing 韵母，
-# 只有在完整音节后才当触发键。与末尾辅助码（间接）的触发键互斥，见上
-shuangpin_mid_sentence_helpcode_backtick = true
-shuangpin_mid_sentence_helpcode_semicolon = false
-# 第三种触发键：完整音节后的大写字母，相当于「反引号 + 这个字母」（如 ulpbXihfa ≡ ulpb`xihfa），
-# 第二码仍要大写（ulpbXYih ≡ ulpb`xYih）。开启后这个位置的大写字母不再当末尾双码辅助
-shuangpin_mid_sentence_helpcode_uppercase = false
-# 双拼直接辅助码（万象式）：不要引导键，音节后直接接辅码。三码（双拼 + 第一位辅码，如 uia）自动识别、
-# 整句断句；四码（双拼 + 两位辅码）单独敲时直接定字，句中要在后面补一个 /（如 uiab/）。与上面的句中
-# 辅助码互斥：设置页开启其中一个会自动关闭另一个；两个都写成 true 时按直接辅助码生效。开启后末尾辅助码
-# 也让位给它
-shuangpin_direct_helpcode = false
-# 直接辅助码句中四码的结束方式，可多选、至少留一个：两位辅码后补 /（如 uiab/），或把第二位辅码敲成大写
-# （如 uiaB）。开启大写后大写字母只当四码的第二位辅码；都写成 false 时按补 / 生效
-shuangpin_direct_helpcode_slash = true
-shuangpin_direct_helpcode_uppercase = false
-# 直接辅助码下用引导键进入末尾辅助码：引导键是上面末尾辅助码勾了的反引号、分号（大写字母在直接辅助码里
-# 本身是辅码，不算）。前面每一节都能看成「完整双拼 + 0~2 个辅码」时，在输入末尾敲引导键会把各音节上的辅码
-# 删掉、整理成纯双拼（如 uixulpb 敲 ; 变成 uiulpb;），后面接一到两个辅码按末尾辅助码筛候选（一码重排、两码
-# 筛选）；退格删掉这个引导键时恢复整理前的输入。只在直接辅助码开着时生效。微软/搜狗/紫光双拼里分号跟在字母
-# 后面时是 ing 韵母，这些方案请用反引号
-shuangpin_direct_helpcode_end_trigger = false
-# 全拼辅助码
-quanpin_helpcode = true
-# 全拼辅助码方案，可选："lantian", "ziranma", "shouyou2_0", "shouyouplus", "xiaohe", "jiajia"，
-# 或 "custom/<文件名>"（数据目录 helpcodes\custom\<文件名>.txt 中的自定义方案）
-quanpin_helpcode_schema = "ziranma"
-# 是否在候选窗口中显示全拼辅助码
-show_qp_helpcode_in_candidate_window = true
-# 翻页键触发辅助码：翻过页（不在第一页）之后接着敲的字母不再当拼音，而是末尾辅助码，相当于在输入末尾补了
-# 末尾辅助码的引导键（如 ulpb 翻页后敲 x 就是 ulpb|x），一码重排、两码筛选。按翻页键分组各一个开关，只在
-# 对应的翻页键本身开着（上面的 paging_*）时生效。与末尾、句中、直接辅助码的触发方式独立，可以同时开着：
-# 双拼要开着双拼辅助码或直接辅助码，前面是一个个完整音节（直接触发时末尾已有的单码会挪进来当第一码，万象式
-# 直接辅助码下各音节的辅码会先删掉）；全拼要开着全拼辅助码，每一节都是完整拼音。退格删掉这个辅码时回到翻页
-# 时的输入和那一页
-paging_helpcode_minus_equal = false
-paging_helpcode_comma_period = false
-paging_helpcode_brackets = false
-paging_helpcode_tab = false
-paging_helpcode_page_up_down = false
-
-#
-# Quanpin
-# 全拼
-#
 [quanpin]
 # 全拼自动纠错：遇到按键窜乱时自动按最接近的正确拼音查询候选。
 # 仅当输入串不是合法拼音组合时触发，不影响正常输入；四种类型默认全部关闭，
@@ -538,16 +300,12 @@ autocorrect_marker = true
 switch_language_shift = true
 switch_language_ctrl = false
 switch_language_ctrl_alt_space = true
-# 输入状态切换；空字符串表示未绑定；支持 Ctrl 或 Ctrl+Shift 组合键
-toggle_english_candidates = "Ctrl+Shift+KeyE"
 toggle_full_width = "Ctrl+Shift+Space"
 toggle_punctuation = "Ctrl+Period"
 # Only active in Chinese mode.
 toggle_character_set_ctrl_shift_f = true
-# 双拼方案下 Shift + Enter 提交转换后的全拼；关闭后 Shift + Enter 按 Enter 处理（提交原始输入）
+# Shift + Enter 提交拼音；关闭后 Shift + Enter 按 Enter 处理（提交原始输入）
 commit_pinyin_shift_enter = true
-# 中日英循环切换：开启后上面的中英文切换快捷键按中文、日文、英文依次切换，有输入时先上屏原始字母
-trilingual_cycle = false
 
 #
 # Dictionary
@@ -658,47 +416,14 @@ stream_inline_preedit = false
 commit_mode = "tsf"
 
 #
-# Soft Keyboard
-# 屏幕键盘
-#
-[soft_keyboard]
-theme_mode = "dark"
-background_img = "" # 默认是空，没有背景图片
-
-#
-# Utility
-# 实用功能
-#
-[utility]
-clipboard_history = false # 表情面板剪贴板历史，仅记录文本；关闭后立即清空
-quick_phrase = true # Shift+K 进入快捷短语模式
-quick_phrase_candidates = false # 全拼/双拼下把编码精确匹配的快捷短语混进候选，排在固定位置候选之后的首位
-quick_phrase_frequency = true # 快捷短语参与调频：常越过它选别的候选时整组后退，最多退到首页末位
-# 候选混输总开关：关闭后英文（general.cn_en_mixed_input）、emoji（general.emoji_mixed_input）、
-# 颜文字（general.kaomoji_mixed_input）、符号（general.symbol_mixed_input）、快捷短语（quick_phrase_candidates）、
-# 日期时间（date_time_candidates）都不再混进候选，各自的开关值保留
-mixed_candidates = true
-date_time_candidates = false # 全拼/双拼下输入 rq / riqi / date、sj / shijian / time、xq / xingqi / week 时，把当前日期、时间、星期混进候选
-date_time_menu = true # 日期时间混入候选时，在第三位放一个「📅日期」入口，选中后候选框换成全部日期格式（与 Shift+T 模式相同）
-radical_mode = true # Shift+U 进入 U 模式（部件拆字反查）：输入部件拼音连写，候选出汉字并反显注音
-date_time_mode = true # Shift+T 进入日期与时间快捷输入模式（全拼/双拼/五笔）
-emoji_mode = true # Shift+E 进入 Emoji 快捷输入模式（支持全拼/简拼/双拼/英文）
-kaomoji_mode = true # Shift+M 进入颜文字快捷输入模式（支持全拼/简拼/双拼/英文）
-symbol_mode = true # Shift+S 进入符号快捷输入模式：输入分组码（xl 希腊字母、sx 数学、szq 带圈数字、jt 箭头）或符号名（alpha、infinity）
-jianpin_mode = true # Shift+J 进入超级简拼模式（仅双拼生效；全拼直接输入声母即为简拼，无需该模式）
-y_mode = true # Shift+Y 进入临时英文模式（中文状态下直接打英文，上屏后回到中文）
-r_mode = true # Shift+R 进入临时日语模式（中文状态下使用罗马字输入日语，上屏后回到中文）
-v_mode = true # V 模式：V 后接数字转中文（V123、V123.45）或计算算式（V1+2*3、V2**10，支持 + - * / ** 和括号）；字母选候选（a 是第一个），￥ 上屏金额大写，回车直接上屏结果；双拼和五笔用大写 V，全拼大小写均可
-
-#
 # DR Dict
-# 词典联动：在 DR Dict 的弹窗中查词（需要安装并运行过一次 DR Dict）
+# DR Dict 词典联动
 #
 [dr_dict]
 enabled = false # 候选右键菜单增加「查词典」
 lookup_candidate_ctrl_shift_enter = false # Ctrl+Shift+Enter 查询高亮候选；需先开启 enabled
 lookup_preedit_ctrl_alt_enter = false # Ctrl+Alt+Enter 查询当前预编辑；需先开启 enabled
-english_popup = true # 英文候选模式下把 DR Dict 弹窗停靠在候选窗旁，显示高亮候选的词典释义（DR Dict 没在运行时不显示）；需先开启 enabled
+english_popup = true # 高亮候选为纯 ASCII 英文词时，把 DR Dict 弹窗停靠在候选窗旁显示词典释义（DR Dict 没在运行时不显示）；需先开启 enabled
 #
 # AI Assistant
 # AI 辅助
@@ -753,7 +478,7 @@ model_ollama = ""
 candidate_limit = 3
 # DeepSeek 思考强度: disabled | low | high | max，仅 DeepSeek 生效。开启后联想明显变慢。
 thinking = "disabled"
-# 请求里是否带 response_format={"type":"json_object"}，AI 联想与候选词翻译共用。
+# 请求里是否带 response_format={"type":"json_object"}，供 AI 联想使用。
 # auto | force | off，含义见 installer/default_config/config.default.toml 里的同名字段。
 json_mode = "auto"
 # 生成式模式下最后选过的服务商，切到 jev 时保持不变。

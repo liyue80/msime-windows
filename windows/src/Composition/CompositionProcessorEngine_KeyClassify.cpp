@@ -8,7 +8,6 @@
 #include "Globals.h"
 #include "FanyDefines.h"
 #include "Compartment.h"
-#include "LanguageBar.h"
 #include "RegKey.h"
 #include "define.h"
 #include <msctf.h>
@@ -23,25 +22,6 @@
 
 namespace
 {
-// 解析按键缓冲时哪种大写字母开段：句中辅助码或末尾辅助码（间接）的大写触发，Server 只会让其中一个生效。
-// 微软/搜狗/紫光双拼的 ';' 是 ing 韵母：光标前这一节（最后一个 ' 之后）是奇数键时它是编码键。
-// 双拼直接辅助码的 /：四码（两键音节 + 两位辅码）后面的终止键是编码键，否则仍按标点处理。Server
-// 用同一条形状规则决定收不收（engine/contracts/direct_helpcode.h）。
-// 双拼句中辅助码的触发键（反引号，或设置里勾了的分号）：开关开着，且光标前是一节完整的两键音节时
-// 是编码键，否则仍按标点处理。分号先让给 ing 韵母。光标可以在句中（用箭头移回去补辅助码），只看
-// 光标前的部分。Server 用同一条形状规则决定收不收（engine/contracts/mid_sentence_helpcode.h）。
-// 双拼末尾辅助码（间接）的触发键（反引号或分号，Server 按设置和与句中辅助码的互斥发来的那几个）：光标在
-// 缓冲末尾、前面是一节完整的两键音节时是编码键，缓冲里记成 kEndMarker，否则仍按标点处理。分号先让给 ing
-// 韵母。Server 用同一条形状规则决定收不收（engine/contracts/mid_sentence_helpcode.h）。
-// 日语模式禁用 -/= 翻页：'-' 是长音符（ー）的输入键。空编码时也要起头组合，
-// 候选框第一项是长音符 ー、第二项是普通连字符 '-'（候选由服务端提供）。
-// 直接辅助码下用引导键进入末尾辅助码（UsesDirectHelpcodeEndTrigger）：输入末尾形状合适的引导键（Server 发来的
-// 反引号、分号），以及删掉它留下的末尾段开头的退格（Ctrl/Alt 组合不在这里，Ctrl+Backspace 仍按单元删）。两者
-// 都由 Server 改写输入串并回 CompositionRestored；改写不了时 Server 照旧把引导键当标点回帧。发送时打上
-// FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite，Server 以这个标记为准（见 KeyEventSink.cpp）。分号先让给
-// ing 韵母，日语模式不收。
-// '_' '=' '+' 在日语模式下也不翻页，但它们没有假名写法，按标点上屏处理，
-// 且只在已有编码时接管——空编码时仍然是普通标点，归应用程序。
 bool IsCommitWithHighlightedCandidatePunctuationInCandidateMode(UINT uCode, WCHAR wch, CANDIDATE_MODE candidateMode,
                                                                 const WCHAR *raw, DWORD_PTR keystrokeLength)
 {
@@ -723,12 +703,6 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed( //
     return FALSE;
 }
 
-// Server 按同一条形状规则改输入串（engine/contracts/date_time_input.h）。看不到 T 模式开没开，只认开头的 T，
-// Server 也一样不看，两边才不会分叉。小键盘数字也算：Server 收到时已经把它归一成主键盘数字。
-// 只看字符不看键位：主键盘和小键盘的数字、运算符一样收，Server 也只看字符。前缀认哪个由 Server 的
-// VModeChanged 决定（双拼和五笔只认 V，全拼 V、v 都认）。
-// 分号触发的句中辅助码段在按键缓冲里记成反引号，末尾辅助码（间接）的触发键记成 kEndMarker，与 Server 的
-// raw 一致。在加入缓冲之前、按与吃键预判相同的状态判断。
 //+---------------------------------------------------------------------------
 //
 // CCompositionProcessorEngine::IsVirtualKeyKeystrokeComposition

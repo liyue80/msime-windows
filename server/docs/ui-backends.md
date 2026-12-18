@@ -1,60 +1,21 @@
-# UI ownership
+# 界面归属
 
-| Surface | Renderer | Owner |
-|---|---|---|
-| Candidate, floating toolbar, tray menu | msimeui native Direct2D/DirectWrite | `src/window/` presenters in the Server process |
-| Settings | msimeui native Direct2D/DirectWrite | `src/settings/native/` in the separate `MetasequoiaImeSettings.exe` |
-| Keyboard, handwriting, emoji and voice panels | Their existing native application/presenter | Shared actions/configuration stay in Server; panels do not own input sessions |
+| 界面 | 渲染方式 | 归属 |
+| --- | --- | --- |
+| 候选窗、悬浮工具栏 | msimeui 原生 Direct2D / DirectWrite | Server 进程内 `src/window/` 的 presenter |
+| 设置窗口 | msimeui 原生 Direct2D / DirectWrite | 独立进程 `MetasequoiaImeSettings.exe` 的 `src/settings/native/` |
+| 表情面板、语音输入 | 各自的原生应用或 presenter | 共享动作和配置由 Server 管理，面板不拥有输入会话 |
 
-Direct2D is the only renderer. The WebView2 small windows, the WebView2 settings host and
-the `ui-html/` pages have been removed, together with the `appearance.ui_backend` and
-`appearance.settings_ui_backend` configuration keys; existing values are dropped by the
-template merge on upgrade.
+Direct2D 是唯一渲染后端。
 
-The candidate worker resolves output text, auxiliary codes, source badges and
-translations once into `CandidateViewItem`, and the native renderer consumes these
-values as plain text. Clicks enter the existing `EnqueueCandidateUiAction` queue with the
-focus owner checks and action policy. The ten-entry mouse range is distinct from the
-1–9 keyboard shortcuts. New business behavior belongs in shared actions/session/view
-models, not in a presenter.
+候选后台线程把输出文本、辅助信息、来源标记和固定位置结果一次解析为 `CandidateViewItem`，原生渲染器把这些值当作纯文本绘制。鼠标点击进入 `EnqueueCandidateUiAction` 队列，沿用焦点归属检查和动作策略。鼠标范围与数字键选词分开。新的业务行为属于共享动作、会话或视图模型，不放在 presenter 中。
 
-## Settings window
+## 设置窗口
 
-`MetasequoiaImeSettings.exe` draws its window with msimeui in `src/settings/native/`.
-The window speaks the message contract in `engine/contracts/webview/` (the name is
-historical): it receives `configSnapshot` and the response messages as JSON and posts
-`configUpdate` and the request messages through `HandleClientMessage` in
-`settings_app.cpp`, so config paths are mapped in one place. Its image assets live in
-`server/assets/settings/` and are installed to `<data dir>\assets\settings\`.
+`MetasequoiaImeSettings.exe` 用 msimeui 在 `src/settings/native/` 中绘制窗口。窗口通过 `engine/contracts/webview/` 定义的消息契约通信（目录名沿用历史名称）：它接收 `configSnapshot` 和各类响应消息，并通过 `settings_app.cpp` 中的 `HandleClientMessage` 发送 `configUpdate` 和请求消息，使配置路径只在一处映射。窗口图片资源位于 `server/assets/settings/`，安装到 `<数据目录>\assets\settings\`。
 
-The pages were ported one to one from the former HTML/CSS settings page: each page
-builder in `native_page_*.cpp` names the partial and module it came from, and the
-controls in `native_settings_controls.*` name the CSS rule they mirror. Those sources
-remain in git history under `ui-html/webview2/settings/ime-settings/src/`.
+msimeui 只提供通用控件和渲染，不读取 Server 配置、管道会话、词库或全局输入状态。
 
-Sciter is not an active product backend. The msimeui library owns generic controls and
-rendering, never Server configuration, pipe sessions, dictionary access, or global
-input state.
+## 皮肤
 
-## v2 skins
-
-The v2 nine-slice panel, free widgets and canvas insets only apply to `schema_version = 2` skins with `base = "canvas"` (see `skin/candidate_skin_catalog.h`); a v2 skin on another base loads as v1, and the settings page lists the canvas-only keys it ignored. `[animation]` and decoration `motion` are valid v2 keys on any base in the cross-platform schema; Windows does not play them yet and draws the skin still, without a notice. The fields are documented in `examples/skin-examples/schema/README.md`. `canvas` is the full-texture base: transparent panel, no stroke, square corners, no shadow by default. It is only usable as a base and is not part of `BuiltInIds()`.
-
-- Geometry lives in `window/candidate_skin_layers.*` (pure arithmetic, no rendering) and is
-  shared by the candidate window and the settings preview: `ResolveNineSlice` follows CSS
-  `border-image` (slices in source-image pixels, widths in DIP); `ResolveContentPadding`
-  measures `content_insets_dip` from the panel's outer edge and never below the border width;
-  `SplitDecorations` stably sorts decorations and splits them at `kDecorationFrontZIndex` (1)
-  into a layer below and a layer above the card.
-- In `CandidatePresenter`'s scene the card and two `CandidateSkinOverlay` layers share one
-  cell: back decorations, card, front decorations. Overlay layers measure 0 and do not hit
-  test. The panel is drawn by `msimeui::Card::SetBackgroundNineSlice`; with a panel image the
-  card's fill, stroke, radius and shadow are cleared. `line_gap_dip` becomes the preedit row's
-  bottom margin, so list/pager spacing is unaffected. `outer_insets_dip` becomes extra window
-  space around the card. `anchor` and `offset_*_dip`: positive values move right and down.
-- Animation: images are fetched through `DeviceResources::GetImageFrame`. `Present` samples
-  the animation clock with `BeginFrame`, renders, then reads `Scene::GetNextFrameDeadline()`
-  and, only while the candidate window is shown, arms one one-shot coalescable timer
-  (`kCandidateAnimationTimerId`) that presents again. Hiding, a deferred show and a skin change
-  stop it; the clock restarts when the window goes from hidden to shown. With
-  `SPI_GETCLIENTAREAANIMATION` off, images are drawn still (first frame), as for v1 skins.
+候选窗皮肤支持基础配置和画布配置。皮肤清单、配色字段和校验规则见 `skins/README.md` 与 `server/src/skin/candidate_skin_catalog.h`。

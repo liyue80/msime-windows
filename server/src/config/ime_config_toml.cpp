@@ -208,7 +208,7 @@ bool InsertTomlValuePreservingFormatting(std::string &text, const std::string &s
                                          const std::string &value)
 {
     const std::string section_header = "[" + section + "]";
-    // 只认独占一行的段头：注释里也会写「[translation].provider」，按子串找会把键插进别的段，
+    // 只认独占一行的段头：注释里也会写段名，按子串找会把键插进别的段，
     // 下次写入在真正的段里找不到它又插一遍，重复键让整份配置解析失败（设置页报「保存失败」）。
     size_t section_begin = std::string::npos;
     for (size_t line_begin = 0; line_begin < text.size();)

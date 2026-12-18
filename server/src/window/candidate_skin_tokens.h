@@ -26,7 +26,6 @@ struct CandSkinTokens
     D2D1_COLOR_F hover = D2D1::ColorF(0x414141);
     D2D1_COLOR_F accent = D2D1::ColorF(0x6B69D6);
     // Alpha 0: follow the candidate text at the CSS opacity .62 (see CandidateList::Appearance).
-    D2D1_COLOR_F translation = D2D1::ColorF(0, 0.0f);
     float radius = 6.0f;
     float borderWidth = 1.5f;
     float containerPad = 5.0f;
@@ -64,15 +63,9 @@ struct CandSkinTokens
     D2D1_COLOR_F menuBorder = D2D1::ColorF(0x9B9B9B, 0x2E / 255.0f);
     D2D1_COLOR_F menuText = D2D1::ColorF(0xE9E8E8);
     D2D1_COLOR_F menuHover = D2D1::ColorF(0x414141);
-    // 细分配色。alpha 0 表示没写：光标与选中条跟 accent，选中行翻译跟 translation，预编辑背景与分隔线不画。
+    // 细分配色。alpha 0 表示没写：光标与选中条跟 accent，预编辑背景与分隔线不画。
     D2D1_COLOR_F preeditCaret = D2D1::ColorF(0, 0.0f);
     D2D1_COLOR_F selectedBar = D2D1::ColorF(0, 0.0f);
-    D2D1_COLOR_F rowTranslationSelected = D2D1::ColorF(0, 0.0f);
-    // 翻译里的词性与分隔符。alpha 0 表示与本行翻译同色。
-    D2D1_COLOR_F translationPos = D2D1::ColorF(0, 0.0f);
-    D2D1_COLOR_F translationSeparator = D2D1::ColorF(0, 0.0f);
-    D2D1_COLOR_F rowTranslationPosSelected = D2D1::ColorF(0, 0.0f);
-    D2D1_COLOR_F rowTranslationSeparatorSelected = D2D1::ColorF(0, 0.0f);
     D2D1_COLOR_F preeditBackground = D2D1::ColorF(0, 0.0f);
     D2D1_COLOR_F preeditDivider = D2D1::ColorF(0, 0.0f);
 };

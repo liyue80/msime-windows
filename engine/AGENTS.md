@@ -2,9 +2,9 @@
 
 本目录是本仓库的输入引擎组件，不再是子模块。来源提交和专门化时裁掉的内容见 [UPSTREAM.md](UPSTREAM.md)；仓库级约定以根 `AGENTS.md` 为准，本文件补充引擎自身的实现、数据和验证规则。
 
-**这里是一等代码，不是 vendored 第三方。** 需要为 Windows 改引擎就直接改，和改 `server/` 一样评审和测试，不要为了"保持和上游一致"而绕路。唯一例外是 `ngram/kenlm/`、`ngram/octagram/darts.h`、`utfcpp/` 和 `voice/third_party/`：那几个确实是上游副本，保留其格式与许可，别去重排版；其中 `darts.h` 是按精确路径单独排除的，同目录的 `octagram_gram.{h,cpp}` 是我们的代码，仍受 `format.sh` 管。`googlepinyinime-rev/` 已与上游解绑，需要时直接改（句中辅助码的字约束就在 `matrixsearch.cpp` 里），但沿用它原有的排版、不进 `format.sh`，许可不变，本地改动登记在 [UPSTREAM.md](UPSTREAM.md)。
+**这里是一等代码，不是 vendored 第三方。** 需要为 Windows 改引擎就直接改，和改 `server/` 一样评审和测试，不要为了"保持和上游一致"而绕路。唯一例外是 `ngram/kenlm/`、`ngram/octagram/darts.h`、`utfcpp/` 和 `voice/third_party/`：那几个确实是上游副本，保留其格式与许可，别去重排版；其中 `darts.h` 是按精确路径单独排除的，同目录的 `octagram_gram.{h,cpp}` 是我们的代码，仍受 `format.sh` 管。`googlepinyinime-rev/` 已与上游解绑，需要时直接改，但沿用它原有的排版、不进 `format.sh`，许可不变，本地改动登记在 [UPSTREAM.md](UPSTREAM.md)。
 
-`helpcode/` 负责辅助码。`voice/` 是可选语音模块，规则见 `voice/AGENTS.md`；导入的 Windows 独立程序位于 `voice/platforms/windows/`，默认不构建，也不进入公共库目标。词库不在本目录内，由 `product-lock.json` 钉住的发布产物在构建时下载。
+`voice/` 是可选语音模块，规则见 `voice/AGENTS.md`；导入的 Windows 独立程序位于 `voice/platforms/windows/`，默认不构建，也不进入公共库目标。词库不在本目录内，由 `product-lock.json` 钉住的发布产物在构建时下载。
 
 ## 构建与测试
 
@@ -22,15 +22,11 @@ ctest --test-dir build --output-on-failure --timeout 20
 
 **改了引擎就要跑测试。** 引擎的缺陷会以"某个输入模式偶发不出候选"的形式出现在前端，编译通过说明不了什么。
 
-### tests/ 是一个 CI 不构建的独立工程
+### 测试
 
-`tests/CMakeLists.txt` 是独立 CMake 工程，产出 `imetest`（注册源只有 `tests/src/test_pinyin.cpp`）和全拼纠错离线评测工具 `eval_quanpin_autocorrect`，详见 [tests/README.md](tests/README.md)。它**不被根 `CMakeLists.txt` 引入**——根目录只把 `tests/src/*.cpp` 当自己测试目标的源文件，不 add_subdirectory(tests)。所以：
+根 `CMakeLists.txt` 在 `BUILD_TESTING` 打开时构建 `tests/src/` 下的测试目标，`ctest` 运行切分契约、候选一致性、公开会话接口、数据路径、神经模型格式和契约检查。`tests/CMakeLists.txt` 是独立的开发入口，链接同一个 `MetasequoiaIme::Engine` 目标。
 
-- `imetest` 里的用例**在 CI 中不会执行**；往 `test_pinyin.cpp` 加用例，PR 的绿勾只代表引擎仍能编译，不代表测试跑过
-- 它反过来 `add_subdirectory` 本目录、链接正式的 `MetasequoiaIme::Engine`，引擎新增源文件只登记在根 `CMakeLists.txt` 一处；`tests/vcpkg.json` 的依赖要和根 `vcpkg.json` 保持一致
-- 它是 MSVC 专有配置（Windows.h、`/Zc:__cplusplus`）
-
-新增测试请加到根 `CMakeLists.txt` 已登记的目标里（`tests/src/test_*_input_session.cpp` 那一批），那些才会被跑到。
+新增测试登记到根 `CMakeLists.txt` 的 `BUILD_TESTING` 块，并放进 `tests/src/`。
 
 ## 全拼分表命名（跨仓硬约定）
 
@@ -63,9 +59,7 @@ ctest --test-dir build --output-on-failure --timeout 20
 
 ## 数据
 
-`msime.db`、`english.db`、`others.db`、`dict_japanese.dat` 都来自 `product-lock.json` 钉住的词库 Release，构建时下载；建库流水线不在本仓库内。查询侧用的格式契约是 `contracts/dictionary/format.json`，改它等于改一个已经发布的词库的读法，务必确认锁住的那一版词库仍然符合新规则。
-
-候选窗的中英翻译除 `english.db` 的大表外还有一层人工覆盖：`english.db` 同目录的 `custom_translations.txt`，格式 `源<Tab>释义`，优先级高于大表（`english/english_dictionary.cpp`）。要纠正个别释义改这里，不要动 ECDICT 生成的大表。
+`msime.db` 和 `others.db` 是构建时从产品锁下载的词库输入；查询侧用的格式契约是 `contracts/dictionary/format.json`，改它等于改词库的读法。
 
 ## 提交
 

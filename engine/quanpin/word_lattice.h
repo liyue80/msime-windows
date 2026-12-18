@@ -65,7 +65,7 @@ struct LatticeLexeme
     double penalty = 0.0;
 };
 
-// 句中辅助码：第 syllable 个音节（0 起，按 decode 收到的 syllables 计）只能解成 accept
+// 音节约束：第 syllable 个音节（0 起，按 decode 收到的 syllables 计）只能解成 accept
 // 认可的汉字（UTF-8 单字）。约束在建图时筛边，Viterbi、n-best 和神经重排看到的全是
 // 满足约束的路径；一条都走不通就没有整句，不会退回无约束的结果。
 struct LatticeCharConstraint
@@ -146,7 +146,7 @@ struct WordLatticeOptions
     // 见 LatticeCharConstraint。按音节下标升序，同一音节至多一条。
     std::vector<LatticeCharConstraint> char_constraints;
     // 覆盖受约束音节的跨度改用这个查询，筛完约束再按 span_limit 截断。普通查询在 SQL 里
-    // 就截掉了 span_limit 之外的行，ji 这种几百个字的音节，辅助码要找的生僻字早被截没了。
+    // 就截掉了 span_limit 之外的行，ji 这种几百个字的音节，要找的生僻字早被截没了。
     // 为空时退回普通 lookup。
     WordLatticeLookup constrained_lookup;
     // 字级搭配加成：给「前文尾部字符 + 当前词」的字符级搭配打一个加成分，乘以
@@ -157,7 +157,7 @@ struct WordLatticeOptions
     LatticeCollocationScorer collocation_scorer;
     // 搭配项的标定系数（log10 域）；0 = 关闭（scorer 非空也不生效）。
     double collocation_weight = 0.0;
-    // 调用方已经按同一套打分解出来的 n-best（双拼直接辅助码的解析器选切分时顺带解出了最优整句）。
+    // 调用方已经按同一套打分解出来的 n-best。
     // 非空时 merge_lattice_candidates 直接用它，不再重解一遍，其余合并逻辑不变。全拼从不设置。
     std::vector<LatticePath> precomputed_paths;
     // 切分里有 t、k 这类单字母段、且它们都能被字母词（latin_words）覆盖时由调用方置位：

@@ -959,7 +959,7 @@ void CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightD
         SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
     }
     SetCandidateHostCloaked(false);
-    // 英文候选模式：DR Dict 弹窗贴着卡片（不是带阴影留白的宿主窗口）的左右边停靠。
+    // 高亮候选为纯 ASCII 英文词时启用 DR Dict 弹窗：贴着卡片（不是带阴影留白的宿主窗口）的左右边停靠。
     const RECT cardScreen{x + cardLeftPx, y + cardTopPx, x + cardLeftPx + cardWidthPx, y + cardTopPx + cardHeightPx};
     if (drDictDockWord_.empty())
     {
@@ -1099,7 +1099,7 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         impl_->root->InvalidateArrange();
         impl_->root->ArrangeInLayout({0.0f, 0.0f, widthDip, heightDip});
     };
-    // Late additions to the page (translations, cloud/AI/English merges) change
+    // Late additions to the page (cloud/AI merges) change
     // the card's size between two frames of the same input, and the eye reads
     // that as flicker even though every frame is complete. For one input
     // (preedit + caret + page) the card therefore only grows; it shrinks back

@@ -81,9 +81,9 @@ void EnqueueEnsureInputSessionMatchesConfigTask();
 void EnqueueApplyCandidatePageSizeTask();
 void EnqueueRefreshCandidatePageTask();
 void EnqueueResetInputSessionCacheTask();
-// from_ime_enabled: the clicked toolbar icon showed the IME open (中/日) rather than English.
+// from_ime_enabled: the clicked toolbar icon showed the IME open (中) rather than English.
 void EnqueueToolbarLanguageToggleTask(bool from_ime_enabled);
-// Finishes the learning writes still queued (frequency adjustments, entered English words) and
+// Finishes the learning writes still queued (frequency adjustments) and
 // stops their thread. Call after the worker thread has been joined, so nothing posts new writes.
 void ShutdownDictionaryWriter();
 } // namespace FanyNamedPipe

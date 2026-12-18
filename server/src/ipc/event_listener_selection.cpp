@@ -40,15 +40,6 @@ std::wstring BuildCreateWordPipePayloadWithCaret(bool client_supports_restore,
     return payload;
 }
 
-// 快捷短语组的调频：选中组里的一条让组前移，越过整组选了排在后面的普通候选让组后退。
-// 编码要在 reset_state() 之前取；列表里有快捷短语就说明当前输入就是它们的编码。
-// 名次按「每组写法算一个」数：快捷短语组在繁体写法展开之前放置（PlaceQuickPhrases），学到的槽位要和
-// 放置时的计数一致。LearnEnglishSlot 用展开后的下标，因为英文在展开之后才摆放。
-// 混输英文槽位的调频，和快捷短语组同一套：选中占槽位的英文让它前移，越过它选了后面的候选让它后退。
-// 槽位要在 reset_state() 之前取输入。专用英文模式和 Y 模式整页都是英文，不走槽位。
-// 槽位与选中项都是展开后列表的下标：英文由 NormalizeMixedCandidateOrder 在繁体写法展开之后按显示位置
-// 摆放；首位是原文行时下标从它后面数起，与归一化用槽位的坐标一致。LearnQuickPhraseOrder 按组计数，因为
-// 快捷短语在展开之前放置。
 } // namespace
 
 namespace FanyNamedPipe
@@ -246,11 +237,9 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             EnqueueBumpPinyinWeightTask(curWordItem.canonical_pinyin, curWordItem.word, client_id, activation_epoch);
         }
         // 首词命中率（任务 10-14-stats-first-word-hit-rate）：所有真正上屏的中文候选提交在这里
-        // 计一次分母，首选（第 1 页第 1 位，即 is_first_page_first）同时 +1 分子。英文模式、
-        // 临时日语与合成候选（表情/颜文字/日期格式/U 模式/译文页）按 CountsTowardFirstWordSelection
-        // 的 source 门排除；普通路径的「造词中间段」这次键不上屏，在下面 isNeedCreateWord 判定后
-        // 才记账，避免多算未上屏的段。
-        // 五笔四码唯一自动上屏由调用方关掉 count_first_word：那一刻码表只有一个候选，用户没有做选择，
+        // 计一次分母，首选（第 1 页第 1 位，即 is_first_page_first）同时 +1 分子。合成候选按
+        // CountsTowardFirstWordSelection 的 source 门排除；普通路径的「造词中间段」这次键不上屏，
+        // 在下面 isNeedCreateWord 判定后才记账，避免多算未上屏的段。
         // 计进去只会把命中率抬向 100%。
         const bool counts_toward_first_word = count_first_word && MsimeStats::CountsTowardFirstWordSelection(curWordItem);
         // 造词是分段选的：只要前面有一段没选首位，整次上屏就不算命中，否则最后一段（剩余部分
@@ -266,12 +255,11 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         const FanyImeIpc::ChosenText curChosen = FanyImeIpc::ChosenTextOf(curWord, curOutputText, FirstSpellingOfText);
         const std::string curCharacterSet = ShownCandidateCharacterSet();
         std::string curWordPinyin = curWordItem.pinyin;
-        // 日语假名可能只覆盖已完成的音节，和词典候选一起推进，保留尚未转换的后缀。
         if (curWordItem.source == CandidateSource::Generated)
         {
             const FanyImeIpc::ChosenText prefix_chosen = CreatingWordChosenText();
-            const std::string committed_text = FanyImeIpc::CommitTextAfterCreatingWordPrefix(
-                prefix_chosen, curChosen, false, FirstSpellingOfText);
+            const std::string committed_text =
+                FanyImeIpc::CommitTextAfterCreatingWordPrefix(prefix_chosen, curChosen, FirstSpellingOfText);
             Global::candidate_ui.selected_text = string_to_wstring(committed_text);
             // 整句候选走的是这条提前返回的捷径，到不了下面 creating_word 的收尾逻辑，
             // 因此造好的词必须在这里落库，否则前缀 + 整句只上屏、学不到。没有前缀时
@@ -331,8 +319,8 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
                 // 边界，create_word 会用贪心的 "correction" 切分重新断句，qi'e'huan 落成
                 // qie'huan，音节数与字数对不上、do_validate 静默失败而不入库。整串是完整
                 // 拼音时改用带撇号的 normalized_segmentation 作 canonical 键，按用户实际断句
-                // 落库。简拼 / 带 helpcode 等非完整拼音的云候选仍走原来的 committed_pinyin
-                // 路径（见下面的 else），避免回归。
+                // 落库。简拼等非完整拼音的云候选仍走原来的 committed_pinyin 路径（见下面的 else），
+                // 避免回归。
                 cloudCommittedPinyin = g_inputSession->get_pinyin_segmentation();
                 cloudCommittedPinyinIsCanonical = true;
             }
@@ -407,8 +395,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             // it was recorded on, so a retraction can put that item back under
             // the highlight.
             GlobalIme::composition.push_selection_snapshot(selection_transition.consumed_raw_input_with_cases,
-                                                           static_cast<int>(absolute_index), selection_page_prefix,
-                                                           {});
+                                                           static_cast<int>(absolute_index), selection_page_prefix);
             /* 打开造词开关 */
             GlobalIme::composition.creating_word.active = true;
             GlobalIme::composition.creating_word.all_segments_first = first_word_hit;
@@ -522,7 +509,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             // The composition is over; stale snapshots must not survive into the
             // next one where they could restore an unrelated spelling.
             GlobalIme::composition.selection_history.clear();
-            // 这次键的结算真正上屏（普通段、造词完成段、四码自动上屏与顶字的推送提交都汇到这里），
+            // 这次键的结算真正上屏（普通段和造词完成段都汇到这里），
             // 按用户决策记首词命中的分子/分母；造词中间段走 else 分支，不计。
             if (counts_toward_first_word)
             {

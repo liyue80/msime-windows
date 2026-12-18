@@ -25,14 +25,6 @@ $verified = Join-Path $repo 'MetasequoiaImeDict/out'
 if (-not (Test-Path -LiteralPath $verified -PathType Container)) {
     throw "No local dictionaries at $verified. Build them first (scripts/build-dictionary.py) or run scripts/ci/test-server.ps1, which downloads the locked copies."
 }
-$helpcodes = Join-Path $repo 'engine/helpcode/helpcodes'
-if (-not (Test-Path -LiteralPath $helpcodes -PathType Container)) {
-    throw "Helpcodes not found at $helpcodes; the engine is vendored in-tree, so this is an incomplete checkout"
-}
-$radical = Join-Path $repo 'engine/radical/decomposition.txt'
-if (-not (Test-Path -LiteralPath $radical -PathType Leaf)) {
-    throw "Radical decomposition table not found at $radical"
-}
 
 if (-not $StagingRoot) { $StagingRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'msime-server-tests' }
 $stage = [System.IO.Path]::GetFullPath($StagingRoot)
@@ -41,9 +33,6 @@ if (Test-Path -LiteralPath $data) { Remove-Item -LiteralPath $data -Recurse -For
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 # The dictionaries come from a local build, so a stale copy here would silently test old data.
 Copy-Item (Join-Path $verified '*') -Destination $data -Force
-Copy-Item $helpcodes -Destination $data -Recurse -Force
-New-Item -ItemType Directory -Force -Path (Join-Path $data 'radical') | Out-Null
-Copy-Item $radical -Destination (Join-Path $data 'radical') -Force
 Copy-Item (Join-Path $server 'assets/tables/*') -Destination $data -Force
 Copy-Item (Join-Path $server 'assets/config/config.toml') -Destination $data -Force
 

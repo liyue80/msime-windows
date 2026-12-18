@@ -188,10 +188,6 @@ add_definitions(
     /DFANY_DEBUG=1
 )
 
-# HandwritingPanel still uses the legacy <experimental/coroutine>; on newer
-# MSVC STL the deprecation is a hard error, so silence it explicitly.
-add_definitions(/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
-
 # add_definitions(
 #     /DFANY_DEBUG=1
 #     /DFANY_IPC_DEBUG=1
@@ -350,8 +346,6 @@ set(SRC_FILES
     "./src/utils/process_priority.h"
     "./src/utils/serial_task_runner.cpp"
     "./src/utils/serial_task_runner.h"
-    "./src/utils/shuangpin_preedit_display.cpp"
-    "./src/utils/shuangpin_preedit_display.h"
     "./src/utils/thread_priority.cpp"
     "./src/utils/thread_priority.h"
     "./src/utils/window_utils.cpp"
@@ -370,8 +364,6 @@ set(SRC_FILES
     "./src/window/candidate_skin_scene.h"
     "./src/window/candidate_skin_tokens.cpp"
     "./src/window/candidate_skin_tokens.h"
-    "./src/window/tray_menu_presenter.cpp"
-    "./src/window/tray_menu_presenter.h"
     "./src/window/floating_toolbar_presenter.cpp"
     "./src/window/floating_toolbar_presenter.h"
     "./src/window/floating_toolbar_image_layout.cpp"
@@ -384,7 +376,6 @@ set(SRC_FILES
     "./src/window/ime_windows.h"
     "./src/window/ime_windows_candidate.cpp"
     "./src/window/ime_windows_internal.h"
-    "./src/window/ime_windows_menu.cpp"
     "./src/window/ime_windows_toolbar.cpp"
     "./src/window/small_windows.cpp"
     "./src/window/small_windows.h"

@@ -131,7 +131,7 @@ def main() -> None:
         f"# 判定环境：Windows {platform.version()}，{used} 个 C:\\Windows\\Fonts 字体（不含 Noto 系列），Segoe UI Emoji {emoji_version}。",
         f"# 检查对象：{symbols_db.WANXIANG} 中入选的符号分组与 {symbols_db.CODEX} 的全部符号，共 {len(sources)} 个不同的符号。",
         "# 判定规则见生成脚本的说明：invisible 看不见，private-use 私用区，no-glyph 系统字体没有字形，split 序列不能合成一个字形。",
-        "# build-dictionary.py 构建 others.db 时剔除这里列出的全部符号，它们不进入表情面板，也不进入 S 模式和符号混输。",
+        "# build-dictionary.py 构建 others.db 时剔除这里列出的全部符号，它们不进入表情面板。",
         f"# 共 {len(lines)} 个：" + "，".join(f"{name} {count}" for name, count in sorted(counts.items())),
         "# 格式：码位<TAB>符号（invisible 留空）<TAB>原因<TAB>出处（万象分组编码或 codex:名称）",
     ]

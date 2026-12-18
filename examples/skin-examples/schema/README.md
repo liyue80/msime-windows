@@ -17,7 +17,7 @@
 
 ## `[candidate_window]`
 
-- `min_width_dip`：卡片最小宽度；实际最小宽度还会被装饰图的 `width_dip` 撑大。写进 `[candidate_window.horizontal]` / `[candidate_window.vertical]` 时只抬高那一种排布——竖排常用它给晚到的翻译留出并排位置，避免翻译换行后把列表撑出面板底边
+- `min_width_dip`：卡片最小宽度；实际最小宽度还会被装饰图的 `width_dip` 撑大。写进 `[candidate_window.horizontal]` / `[candidate_window.vertical]` 时只抬高那一种排布——竖排常用它给晚到的说明文字留出并排位置，避免说明文字换行后把列表撑出面板底边
 - `corner_radius_dip`：卡片圆角，`0`–`32`；不写则沿用 `base`
 - `border_width_dip`：卡片外框线宽，`0`–`4`；颜色取 `border`，不写 `border` 时取 `base` 的边框色（杨柳青、秋桂没有外框，此时仍不可见）
 - `item_corner_radius_dip`：选中 / 悬停高亮的圆角，`0`–`16`；贴着卡片四角的那几个角仍跟 `corner_radius_dip`
@@ -25,7 +25,7 @@
 - `backdrop`：卡片背后的系统材质，`none` | `acrylic` | `mica`；不写等于 `none`。`acrylic` 模糊卡片后面的窗口；`mica` 模糊桌面壁纸，只透出壁纸色调（需要 Windows 11，更早的系统按 `acrylic` 画）。材质按 Fluent 配方叠「模糊背景 → 亮度层 → 色调」，色调颜色取 `surface`，两个不透明度见下面配色表里的 `backdrop_opacity` / `backdrop_luminosity`。系统关闭「透明效果」或不支持（低于 Windows 10 1903）时，`surface` 按不透明画。写了 `border_image` 时不生效。条形悬浮工具栏也跟着垫同一种材质，见 [`[toolbar]`](#toolbar)
 - `font_family`：候选字体名，UTF-8 编码后最长 64 字节（约 21 个汉字），不能含引号、反斜杠、逗号、分号、尖括号、花括号和反引号。排在用户设置的字体前面，缺字时仍回落到用户字体；字号不由皮肤决定
 - `page_arrows`：候选框里的翻页箭头，`true` | `false`。横排时是候选右侧贴着最后一行的一小列，竖排时是最后一行下方的一矮行、“‹”与序号左对齐；颜色取 `number`，悬停底色取 `hover`。不写则沿用 `base` 的默认皮肤设置（数据目录 `skins\default\<base>\skin.toml`，出厂为 `false`）。也可以写进 `[candidate_window.horizontal]` / `[candidate_window.vertical]`，只改那一种排布
-- `fit_content`：卡片是否严格按候选文字所需的宽度收紧，`true` | `false`。打开后不再垫出厂的最小宽度（160 DIP），同一次输入里后到的翻译等内容消失时宽度也立刻缩回；`min_width_dip` 和装饰图 `width_dip` 仍然生效。不写则沿用 `base` 的默认皮肤设置（出厂为 `false`）。同样可以按排布分别写
+- `fit_content`：卡片是否严格按候选文字所需的宽度收紧，`true` | `false`。打开后不再垫出厂的最小宽度（160 DIP），同一次输入里后到的异步候选或说明内容消失时宽度也立刻缩回；`min_width_dip` 和装饰图 `width_dip` 仍然生效。不写则沿用 `base` 的默认皮肤设置（出厂为 `false`）。同样可以按排布分别写
 
 **按排布覆盖的统一规则**：`[candidate_window]` 的版式键、`border_image`、`content_insets_dip`、`outer_insets_dip` 都可以带 `horizontal` / `vertical` 子表（版式键是 `[candidate_window.horizontal]` / `[candidate_window.vertical]`，其余三张是同名子表）。子表只覆盖写了的键，没写的沿用共用那份；两张子表地位相同、互不继承，没写子表的排布直接用共用那份。
 
@@ -170,7 +170,7 @@ v2 皮肤里的图片可以是动图：APNG（按 [APNG 规范](https://wiki.moz
 
 ## `[candidate.dark]` / `[candidate.light]`
 
-`accent`、`selected`、`hover`、`surface`、`border`、`text`、`number`、`translation`、`show_selected_bar`
+`accent`、`selected`、`hover`、`surface`、`border`、`text`、`number`、`show_selected_bar`
 
 `candidate_window.backdrop` 不是 `none` 时还可以写两个 `0`–`1` 的数，深浅主题各自设置：
 
@@ -188,24 +188,12 @@ Windows 11 的默认值可以作参考：亚克力深色 `#2c2c2c` / `0.15` / `0
 | `preedit_caret` | 预编辑光标 | `accent` |
 | `selected_text` | 选中候选的文字 | `base` 的选中行文字色 |
 | `selected_number` | 选中候选的序号 | `base` 的选中行序号色 |
-| `translation_pos` | 翻译里的词性（`n.`、`adj.`、`proper n.` 等） | 与翻译同色 |
-| `translation_separator` | 翻译里义项之间的分隔符（`;`、`；`） | 与翻译同色 |
-| `selected_translation` | 选中候选的翻译 | `base` 的选中行翻译色（微信、杨柳青、秋桂铺实色高亮，各有一组）；`base` 没有时用 `translation`，再不写则取选中文字色的 62% 不透明度 |
-| `selected_translation_pos` | 选中候选翻译里的词性 | 写了 `selected_translation` 时与它同色；否则 `base` 的选中行词性色，再回落到 `translation_pos` |
-| `selected_translation_separator` | 选中候选翻译里的分隔符 | 写了 `selected_translation` 时与它同色；否则 `base` 的选中行分隔符色，再回落到 `translation_separator` |
 | `selected_bar` | 选中项左侧竖条 | `accent` |
 | `preedit_background` | 预编辑行底色，圆角同高亮圆角 | 透明 |
 | `preedit_divider` | 预编辑行下方 1px 分隔线 | 无 |
 
 设置页里的「候选文字颜色」优先于 `text`、`candidate_text` 和 `preedit_text`。
 
-内置皮肤的翻译用 [Notion 调色板](https://docs.super.so/notion-colors)：单词分别是 fluent 紫、微信蓝、杨柳青绿、石墨棕、微软粉，秋桂浅色橙、深色黄；词性换成相邻的另一个 Notion 色（紫配粉、蓝配绿、绿配蓝、棕配橙、橙配红、黄配橙、粉配紫）再加 `80` 透明度调淡，与单词区分开；分隔符是单词色加 `73` 透明度。包写了 `translation` 而没写 `translation_pos` / `translation_separator` 时，`base` 的词性和分隔符配色一并作废，跟随新的翻译色。想要同样的效果，词性取另一个色相、在色值后补两位十六进制透明度即可：
-
-```toml
-translation = "#529cca"
-translation_pos = "#4dab9a80"
-translation_separator = "#529cca73"
-```
 
 ### `[candidate.dark.menu]` / `[candidate.light.menu]`（可选）
 
@@ -279,12 +267,11 @@ gap_dip = 2
 - `x_dip` / `y_dip`：`0`–`2000`；`gap_dip`：按钮之间的空隙，`0`–`500`
 | 按钮 | 作用 | 状态名 |
 |---|---|---|
-| `status` | 中 / 英切换 | `cn`（中文）、`en`（英文）、`ja`（日文）、`caps`（大写锁定）、`en-candidate`（英文候选输入） |
+| `status` | 中 / 英切换 | `cn`（中文）、`en`（英文）、`caps`（大写锁定） |
 | `fullwidth` | 全 / 半角 | `full`、`half` |
 | `punctuation` | 中 / 英标点 | `cn`、`en` |
 | `character_set` | 简 / 繁 | `simplified`、`traditional` |
 | `emoji` | 表情面板 | 无 |
-| `screen_keyboard` | 屏幕键盘 | 无 |
 | `settings` | 设置 | 无 |
 
 - 设置页「悬浮工具栏」里的缩放会同时放大背景图、按钮位置和尺寸。

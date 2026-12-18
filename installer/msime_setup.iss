@@ -38,8 +38,6 @@
 #define MySettingsWindowClass "MetasequoiaImeSettingsWindow"
 #define MySettingsQuitMessage 32773
 #define MyEmojiPanelExeName "MetasequoiaImeEmojiPanel.exe"
-#define MyKeyboardPanelExeName "MetasequoiaImeKeyboardPanel.exe"
-#define MyHandwritingPanelExeName "MetasequoiaImeHandwritingPanel.exe"
 #define MyWatchdogName "MetasequoiaImeWatchdog.exe"
 #define MyWatchdogTaskName "Metasequoia IME Watchdog"
 #define MyReplayName   "MetasequoiaImeDictionaryReplay.exe"
@@ -100,10 +98,6 @@ Name: "{commonpf64}\metasequoiaime\server"
 ; 用户数据（词库、配置、皮肤、界面资源）。默认在 LocalAppData，安装时可以改到别的盘，
 ; 选择写进 HKLM 的 DataDir，Server / TSF DLL / 引擎三方都从那里读。
 Name: "{code:GetDataDir}"; Permissions: users-modify
-; 用户自己的辅助码方案放这里，Server 扫描后列进设置页，升级时保留。
-Name: "{code:GetDataDir}\helpcodes\custom"
-; 用户自己的双拼方案（.toml）放这里，同样由 Server 扫描、升级时保留。
-Name: "{code:GetDataDir}\shuangpin\custom"
 
 [Files]
 ; 独立安装应用图标，供 Windows“已安装的应用”列表稳定显示。
@@ -169,7 +163,7 @@ Source: "{#MySourceRoot}\bundled_skins\*"; \
 Source: "{#MySourceRoot}\bundled_skins.manifest"; Flags: dontcopy
 
 #ifdef LightPackage
-; 轻量包只覆盖设置窗口的图片资源，不带词库/辅助码/出厂配置。
+; 轻量包只覆盖设置窗口的图片资源，不带词库和出厂配置。
 Source: "{#MySourceRoot}\app_data\assets\settings\*"; \
     DestDir: "{code:GetDataDir}\assets\settings"; \
     Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
@@ -179,7 +173,7 @@ Source: "{#MySourceRoot}\app_data\*"; DestDir: "{code:GetDataDir}"; \
     Excludes: "\config.toml,\config.base.toml,\config.default.toml"; \
     Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
 
-; msime.db、english.db、others.db、dict_japanese.dat 以文本源进包（SQLite 页和索引压不动，这样小约 40 MB），
+; msime.db、others.db 以文本源进包（SQLite 页和索引压不动，这样小约一截），
 ; 只在安装过程中用：解到 {tmp}，ssPostInstall 的 BuildDictionaries 还原进数据目录，安装程序退出时随 {tmp} 删掉。
 Source: "{#MySourceRoot}\dictionary_source\*"; DestDir: "{tmp}\dictionary_source"; \
     Flags: ignoreversion deleteafterinstall
@@ -632,7 +626,7 @@ begin
     '联网功能',
     '选择安装后哪些功能可以联网',
     '拼音切分、候选排序和词频学习全部在本机完成，不联网。' + #13#10 +
-    '下面这一项是唯一一个装完就会生效的联网功能。AI 联想、候选翻译、语音输入都需要你自己填入 API token 之后才会发出任何请求。' + #13#10#13#10 +
+    '下面这一项是唯一一个装完就会生效的联网功能。AI 联想和语音输入都需要你自己填入 API token 之后才会发出任何请求。' + #13#10#13#10 +
     '安装后随时可以在「设置 → 输入」里改变这个选择。',
     False,
     False
@@ -812,14 +806,6 @@ begin
     (CompareText(FileName, 'config.base.toml') = 0);
 end;
 
-function IsUserTranslationFile(const FileName: String): Boolean;
-begin
-  { 候选窗中英翻译的人工覆盖表，由用户手工放在数据目录根下（README「自定义候选窗翻译」一节），
-    安装包不携带、引擎只读不写。它没有 config.toml 那样的出厂副本可回退，删掉就是内容
-    彻底丢失，所以必须与用户配置同等对待。}
-  Result := CompareText(FileName, 'custom_translations.txt') = 0;
-end;
-
 function IsUserSkinDirectory(const FileName: String): Boolean;
 begin
   { 外部皮肤在 %LOCALAPPDATA%\metasequoiaime\skins，升级安装不得清掉。}
@@ -831,12 +817,6 @@ begin
   { sync_state.json 存着本机的同步设备标识。丢了它，这台机器在云端会变成一台新设备，
     旧快照虽然还在但设置页里对不上号，用户会以为数据没了。它没有出厂副本可回退。}
   Result := CompareText(FileName, 'sync_state.json') = 0;
-end;
-
-function IsUserShuangpinDirectory(const FileName: String): Boolean;
-begin
-  { shuangpin\custom 放的是用户自定义双拼方案，安装包不往 shuangpin 里写任何东西，整个目录都归用户。}
-  Result := CompareText(FileName, 'shuangpin') = 0;
 end;
 
 function IsCollocationModelDirectory(const FileName: String): Boolean;
@@ -859,16 +839,14 @@ begin
     IsUserDatabaseFile(FileName) or
     IsUserStatisticsDatabase(FileName) or
     IsUserConfigFile(FileName) or
-    IsUserTranslationFile(FileName) or
     IsUserSkinDirectory(FileName) or
-    IsUserShuangpinDirectory(FileName) or
     IsUserSyncStateFile(FileName) or
     IsCollocationModelDirectory(FileName) or
     (CompareText(FileName, DataDirMarkerName) = 0);
 end;
 
 { app_data 里随包装进数据目录根下的条目。installer/tests/package-files.ps1 拿真正打出来的
-  app_data 对这份名单，打包新增文件而漏改这里会红。msime.db、english.db、others.db、dict_japanese.dat
+  app_data 对这份名单，打包新增文件而漏改这里会红。msime.db、others.db
   不经 app_data，由 BuildDictionaries 在安装时生成，但同样是出厂文件，覆盖安装和卸载要能删掉。}
 function IsShippedAppDataItem(const FileName: String): Boolean;
 begin
@@ -877,15 +855,10 @@ begin
     (CompareText(FileName, 'dict_pinyin.dat') = 0) or
     (CompareText(FileName, 'msime.db') = 0) or
     (CompareText(FileName, 'dictionary-manifest.json') = 0) or
-    (CompareText(FileName, 'dict_japanese.dat') = 0) or
-    (CompareText(FileName, 'MOZC_DICTIONARY_LICENSE.txt') = 0) or
-    (CompareText(FileName, 'english.db') = 0) or
     (CompareText(FileName, 'others.db') = 0) or
     (CompareText(FileName, 'sentence-model.safetensors') = 0) or
     (CompareText(FileName, 'chinese-ime-lm-NOTICE.md') = 0) or
     (CompareText(FileName, 'config.default.toml') = 0) or
-    (CompareText(FileName, 'helpcodes') = 0) or
-    (CompareText(FileName, 'radical') = 0) or
     (CompareText(FileName, 'assets') = 0);
 end;
 
@@ -896,19 +869,13 @@ begin
     (CompareText(FileName, 'msime.db-wal') = 0) or
     (CompareText(FileName, 'msime.db-shm') = 0) or
     (CompareText(FileName, 'msime.db-journal') = 0) or
-    (CompareText(FileName, 'english.db-wal') = 0) or
-    (CompareText(FileName, 'english.db-shm') = 0) or
-    (CompareText(FileName, 'english.db-journal') = 0) or
     (CompareText(FileName, 'others.db-wal') = 0) or
     (CompareText(FileName, 'others.db-shm') = 0) or
     (CompareText(FileName, 'others.db-journal') = 0) or
     { BuildDictionaries 的中间文件，正常结束时已改名；安装被强行中断才会留下。}
     (CompareText(FileName, 'msime.db.building') = 0) or
-    (CompareText(FileName, 'english.db.building') = 0) or
     (CompareText(FileName, 'others.db.building') = 0) or
-    (CompareText(FileName, 'dict_japanese.dat.building') = 0) or
     (CompareText(FileName, 'user_dict.dat') = 0) or
-    (CompareText(FileName, 'clipboard_history.json') = 0) or
     (CompareText(FileName, 'voice_system_audio_mute_state.txt') = 0) or
     (CompareText(FileName, 'config.toml.tmp') = 0) or
     (CompareText(FileName, 'config.base.toml.tmp') = 0) or
@@ -932,7 +899,18 @@ begin
     (CompareText(FileName, 'sentence-model-desktop.safetensors') = 0) or
     (CompareText(FileName, 'sc.lm') = 0) or
     (CompareText(FileName, 'libime-lm-NOTICE.md') = 0) or
-    (CompareText(FileName, 'html') = 0);
+    (CompareText(FileName, 'html') = 0) or
+    (CompareText(FileName, 'helpcodes') = 0) or
+    (CompareText(FileName, 'radical') = 0) or
+    (CompareText(FileName, 'shuangpin') = 0) or
+    (CompareText(FileName, 'custom_translations.txt') = 0) or
+    (CompareText(FileName, 'english.db') = 0) or
+    (CompareText(FileName, 'english.db-wal') = 0) or
+    (CompareText(FileName, 'english.db-shm') = 0) or
+    (CompareText(FileName, 'english.db-journal') = 0) or
+    (CompareText(FileName, 'dict_japanese.dat') = 0) or
+    (CompareText(FileName, 'MOZC_DICTIONARY_LICENSE.txt') = 0) or
+    (CompareText(FileName, 'clipboard_history.json') = 0);
 end;
 
 function IsKnownAppDataItem(const FileName: String): Boolean;
@@ -1040,8 +1018,6 @@ begin
   { 面板是 Server 的子进程。StopProcess 不再按进程树结束（见上），它们不会随 Server
     一起走，Server 若已崩溃它们也会变成孤儿，同样占着 server 目录里的 exe，逐个收掉。}
   StopProcess('{#MyEmojiPanelExeName}');
-  StopProcess('{#MyKeyboardPanelExeName}');
-  StopProcess('{#MyHandwritingPanelExeName}');
 end;
 
 procedure DeleteWatchdogLogonTask;
@@ -1284,35 +1260,6 @@ begin
 end;
 #endif
 
-{ helpcodes 里的内置表由本次安装重写，custom 子目录是用户自己放的辅助码，升级不得清掉。}
-procedure CleanHelpcodesExceptCustom(const HelpcodesPath: String);
-var
-  FindRec: TFindRec;
-  ItemPath: String;
-begin
-  if FindFirst(AddBackslash(HelpcodesPath) + '*', FindRec) then
-  begin
-    try
-      repeat
-        if
-          (FindRec.Name <> '.') and
-          (FindRec.Name <> '..') and
-          (CompareText(FindRec.Name, 'custom') <> 0)
-        then
-        begin
-          ItemPath := AddBackslash(HelpcodesPath) + FindRec.Name;
-          if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
-            TryDeleteTree(ItemPath)
-          else
-            DeleteFile(ItemPath);
-        end;
-      until not FindNext(FindRec);
-    finally
-      FindClose(FindRec);
-    end;
-  end;
-end;
-
 procedure CleanAppDataExceptUserFiles;
 var
   Exclusive: Boolean;
@@ -1343,8 +1290,6 @@ begin
           ItemPath := AddBackslash(AppDataPath) + FindRec.Name;
           if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
             DeleteFile(ItemPath)
-          else if CompareText(FindRec.Name, 'helpcodes') = 0 then
-            CleanHelpcodesExceptCustom(ItemPath)
           else if Exclusive then
             TryDeleteTree(ItemPath)
           else
@@ -1382,7 +1327,7 @@ end;
 function RemoveOldTargetDatabaseFiles(var FailedPath: String): Boolean;
 var
   AppDataPath: String;
-  FileNames: array[0..11] of String;
+  FileNames: array[0..7] of String;
   Index: Integer;
   Path: String;
 begin
@@ -1391,17 +1336,13 @@ begin
   FileNames[0] := 'msime.db-wal';
   FileNames[1] := 'msime.db-shm';
   FileNames[2] := 'msime.db-journal';
-  FileNames[3] := 'english.db-wal';
-  FileNames[4] := 'english.db-shm';
-  FileNames[5] := 'english.db-journal';
-  FileNames[6] := 'others.db-wal';
-  FileNames[7] := 'others.db-shm';
-  FileNames[8] := 'others.db-journal';
-  FileNames[9] := 'msime.db';
-  FileNames[10] := 'english.db';
-  FileNames[11] := 'others.db';
+  FileNames[3] := 'others.db-wal';
+  FileNames[4] := 'others.db-shm';
+  FileNames[5] := 'others.db-journal';
+  FileNames[6] := 'msime.db';
+  FileNames[7] := 'others.db';
 
-  for Index := 0 to 11 do
+  for Index := 0 to 7 do
   begin
     Path := AddBackslash(AppDataPath) + FileNames[Index];
     if not RemoveFileWithRetry(Path) then
@@ -1414,7 +1355,7 @@ begin
   Result := True;
 end;
 
-{ 把临时目录下 dictionary_source 的文本源还原成数据目录里的 msime.db、english.db、others.db、dict_japanese.dat。
+{ 把临时目录下 dictionary_source 的文本源还原成数据目录里的 msime.db、others.db。
   旧词库已在 PrepareToInstall 里删掉，这一步失败新版本就没有词库可用。
   还原程序先全部建成 .building，整套成功才替换，失败不留半套文件；明细追加在数据目录的 logs\dictionary-build.log。
   注意 ssPostInstall 里抛异常并不会中止安装：Inno 只弹「Runtime error」，安装照样算成功，CurStepChanged
@@ -1534,7 +1475,7 @@ begin
 end;
 
 { 用户改了数据目录：把上一处的用户数据搬过来。只搬真正属于用户、装不回来的东西——
-  词库主体、界面资源和辅助码都会由本次安装重新写入新目录。
+  词库主体和界面资源都会由本次安装重新写入新目录。
   用 robocopy 而不是 RenameFile：跨盘移动目录时 MoveFile 会直接失败。}
 function MigrateUserDataDir(const OldDir, NewDir: String): String;
 var
@@ -1558,7 +1499,7 @@ begin
     '"' + RemoveBackslashUnlessRoot(OldDir) + '" "' + RemoveBackslashUnlessRoot(NewDir) + '" ' +
     'msime_user.db msime_user.db-wal msime_user.db-shm msime_user.db-journal ' +
     'stats.db stats.db-wal stats.db-shm stats.db-journal ' +
-    'config.toml config.base.toml custom_translations.txt sync_state.json ' +
+    'config.toml config.base.toml sync_state.json ' +
     '/MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
     '',
     SW_HIDE,
@@ -1572,32 +1513,6 @@ begin
       Exec(
         ExpandConstant('{sys}\robocopy.exe'),
         '"' + AddBackslash(OldDir) + 'skins" "' + AddBackslash(NewDir) + 'skins" ' +
-        '/E /MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
-        '',
-        SW_HIDE,
-        ewWaitUntilTerminated,
-        ResultCode
-      ) and (ResultCode < 8) and Moved;
-
-  { 自定义辅助码也是用户自己放进来的。}
-  if DirExists(AddBackslash(OldDir) + 'helpcodes\custom') then
-    Moved :=
-      Exec(
-        ExpandConstant('{sys}\robocopy.exe'),
-        '"' + AddBackslash(OldDir) + 'helpcodes\custom" "' + AddBackslash(NewDir) + 'helpcodes\custom" ' +
-        '/E /MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
-        '',
-        SW_HIDE,
-        ewWaitUntilTerminated,
-        ResultCode
-      ) and (ResultCode < 8) and Moved;
-
-  { 自定义双拼方案同理。}
-  if DirExists(AddBackslash(OldDir) + 'shuangpin') then
-    Moved :=
-      Exec(
-        ExpandConstant('{sys}\robocopy.exe'),
-        '"' + AddBackslash(OldDir) + 'shuangpin" "' + AddBackslash(NewDir) + 'shuangpin" ' +
         '/E /MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
         '',
         SW_HIDE,
@@ -1624,8 +1539,7 @@ begin
     { 用户词库没搬成必须让安装失败。否则新版本会对着一个空的 msime_user.db 启动，
       ssPostInstall 的回放只会记一句 skipped，用户的自造词和词频就这么静悄悄没了——
       这正是 ReplayUserDictionary 失败时也要中止安装的那条理由。
-      config.toml 同理，见 ConfigMigrationFailure；custom_translations.txt 没有出厂副本，
-      见 TranslationMigrationFailure。皮肤等搬不动只记日志：它们丢了可以重建。}
+      config.toml 同理，见 ConfigMigrationFailure。皮肤等搬不动只记日志：它们丢了可以重建。}
     if FileExists(AddBackslash(OldDir) + 'msime_user.db') then
       Result :=
         '无法把用户词库从 ' + OldDir + ' 移动到 ' + NewDir + '。' + #13#10 +
@@ -1634,8 +1548,6 @@ begin
     else
     begin
       Result := ConfigMigrationFailure(OldDir, NewDir);
-      if Result = '' then
-        Result := TranslationMigrationFailure(OldDir, NewDir);
     end;
     exit;
   end;

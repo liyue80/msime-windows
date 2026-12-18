@@ -78,7 +78,6 @@ struct FanyImeSharedMemoryData
 //   1: FanyHideCandidateWndEvent
 //   2: FanyShowCandidateWndEvent
 //   3: FanyMoveCandidateWndEvent
-//   4: FanyLangbarRightClickEvent (legacy Main enum; tip now sends via Aux)
 //
 struct alignas(8) FanyImeNamedpipeData
 {
@@ -99,7 +98,6 @@ constexpr std::uint32_t KeyEvent = 0;
 constexpr std::uint32_t HideCandidateWnd = 1;
 constexpr std::uint32_t ShowCandidateWnd = 2;
 constexpr std::uint32_t MoveCandidateWnd = 3;
-constexpr std::uint32_t LangbarRightClick = 4; // Aux text protocol; not accepted on Main
 constexpr std::uint32_t ClientHello = 10;
 constexpr std::uint32_t ClientActivated = 11;
 constexpr std::uint32_t ClientDeactivated = 12; // terminal TIP switch; toolbar hidden
@@ -167,7 +165,6 @@ constexpr std::uint32_t ImeSwitchCapsSnapshotEnabled = 0x20000000u;
 // then sends no AI request and keeps the committed text out of the AI context.
 // The Server strips it before any key-modifier policy runs; old Servers never
 // receive it because the DLL only sets it after the new opcode turned it on.
-// 0x10000000..0x04000000 belong to FanyImeTrilingualInput.
 constexpr std::uint32_t SensitiveField = 0x02000000u;
 // KeyEvent only, plain Left / Right while candidates are shown: the DLL asks the Server to decide between moving
 // the candidate highlight and moving the composition caret (horizontal candidate window, see
@@ -175,21 +172,6 @@ constexpr std::uint32_t SensitiveField = 0x02000000u;
 // and a caret move with CompositionRestored carrying the caret. The DLL only sets it after the Server turned the
 // feature on and CompositionRestore was negotiated; the Server strips it before any key-modifier policy runs.
 constexpr std::uint32_t HorizontalArrowSelection = 0x01000000u;
-// KeyEvent only: ';' or Backspace the DLL routed as a direct helpcode end trigger rewrite
-// (DirectHelpcodeEndTriggerChanged, FanyImeDirectHelpcode::AcceptsEndTriggerAt / IsEndTriggerBackspaceAt) and whose
-// reply it will apply. The Server then always answers: CompositionRestored with the rewritten (or restored)
-// composition, or, for a ';' it cannot rewrite, the ordinary punctuation commit. The DLL only sets it after the Server
-// turned the feature on and CompositionRestore was negotiated; the Server strips it before any key-modifier policy
-// runs.
-constexpr std::uint32_t DirectHelpcodeEndTriggerRewrite = 0x00800000u;
-// KeyEvent only: a letter typed right after a paging key whose group turns on the paging helpcode trigger
-// (PagingHelpcodeKeysChanged), or Backspace over a short end helpcode block (FanyImePagingHelpcode::
-// IsHelpcodeBackspaceAt). The DLL does not edit its buffer for such a key and applies the reply instead. The Server
-// then always answers CompositionRestored: the letter either opened an end helpcode block or was inserted as usual;
-// the Backspace either went back to the spelling and page the paging trigger left, or deleted one character. The DLL
-// only sets it after the Server turned the feature on and CompositionRestore was negotiated; the Server strips it
-// before any key-modifier policy runs.
-constexpr std::uint32_t PagingHelpcodeRewrite = 0x00400000u;
 
 constexpr std::uint32_t EncodeImeSwitchCapsLockSnapshot(bool enabled)
 {
@@ -359,7 +341,7 @@ constexpr std::uint32_t PipeReady = 9;
 // candidate_string is the complete text to commit; do not append punctuation.
 constexpr std::uint32_t CommitExactText = 10;
 // UILess hosts (games): candidate_string = preedit + L'\t' + cand1,cand2,...
-// Plain words only — no helpcodes — so ITfCandidateListUIElement::GetString
+// Plain words only — no annotations — so ITfCandidateListUIElement::GetString
 // matches Microsoft IME behavior for host-drawn candidate UI.
 constexpr std::uint32_t UiLessComposition = 11;
 // Registration-only replies, consumed before a new client may send keys.
@@ -375,13 +357,9 @@ constexpr std::uint32_t ProtocolMismatch = 13;
 // means "caret at the end". NeedToCreateWord and CompositionRestored share the
 // payload parser on the TSF side.
 constexpr std::uint32_t CompositionRestored = 14;
-// Commit the already selected word prefix and remaining raw input before cycling languages.
-// candidate_string = destination ("0" Chinese, "1" Japanese, "2" English) + \t + exact commit text.
-// Only clients negotiating FanyImeProtocol::TrilingualCycle may receive this reply.
-constexpr std::uint32_t TrilingualCycle = 15;
 // Highest opcode a live Server may send. Local-only sentinels are larger and
 // must never be accepted as a Server frame.
-constexpr std::uint32_t MaxKnown = TrilingualCycle;
+constexpr std::uint32_t MaxKnown = CompositionRestored;
 // Local-only result. It is never sent over the pipe and must never be
 // interpreted as candidate text to commit.
 constexpr std::uint32_t TransportUnavailable = static_cast<std::uint32_t>(-1);
@@ -408,9 +386,6 @@ constexpr std::uint32_t InsertText = 10;
 constexpr std::uint32_t SmartPunctuationChanged = 11;
 // Auto-complete opening paired punctuation and leave the caret inside. Payload "0"/"1".
 constexpr std::uint32_t PairedPunctuationChanged = 12;
-// Whether ';' is an input key for the configured shuangpin profile (Microsoft, Sogou and
-// Ziguang put the ing final there). The name predates the other profiles.
-constexpr std::uint32_t MicrosoftShuangpinChanged = 13;
 // Revert a converted ASCII punctuation back to Chinese when the same
 // punctuation key is pressed within the revert window. Payload "0"/"1".
 constexpr std::uint32_t SmartPunctuationRepeatToChineseChanged = 14;
@@ -420,8 +395,6 @@ constexpr std::uint32_t UpdateVoiceComposition = 15;
 constexpr std::uint32_t CancelVoiceComposition = 16;
 // Streaming ASR: replace the inline composition with this snapshot and commit.
 constexpr std::uint32_t CommitVoiceComposition = 17;
-// Payload "1" when the active CJK input mode is Japanese, otherwise "0".
-constexpr std::uint32_t InputModeChanged = 18;
 // Payload "1" when Caps Lock is on. Server is the source of truth.
 constexpr std::uint32_t CapsLockChanged = 19;
 // Enables buffered TSF diagnostics sent to Server. Payload "0"/"1".
@@ -447,55 +420,15 @@ constexpr std::uint32_t SmartPunctuationDirectLetterChanged = 25;
 // classifies nothing, queues nothing and never opens the statistics pipe, so
 // the opt-out costs the input path exactly one relaxed atomic load.
 constexpr std::uint32_t StatisticsEnabledChanged = 26;
-// Server-decided auto-commit with the characters it consumed. Payload
-// "<consumed>\t<text>": consumed is the decimal number of leading characters this
-// delivery replaces in the TSF keystroke buffer, text is the committed text (empty
-// consumes without committing). TSF trims its own buffer with that count instead of
-// applying a remainder the Server computed from a possibly stale view, so letters the
-// user typed past the committed code survive as the next composition.
-constexpr std::uint32_t CommitCandidateAndContinue = 27;
-// Whether '`' can open a shuangpin mid-sentence helpcode block while composing. Payload "0"/"1".
-// TSF still checks the block shape at its caret itself (FanyImeMidSentenceHelpcode::AcceptsMarkerAt)
-// and the Server makes the final call; this flag only keeps TSF from eating '`' when the feature is off.
-// The payload must stay a single "0"/"1": the worker drops any longer frame for this opcode.
-constexpr std::uint32_t MidSentenceHelpcodeChanged = 28;
-// Same as MidSentenceHelpcodeChanged for the optional ';' trigger. Payload "0"/"1". A separate
-// opcode keeps 28 meaning "'`' is a trigger" for older DLLs, which ignore this one.
-constexpr std::uint32_t MidSentenceHelpcodeSemicolonChanged = 29;
-// Whether shuangpin direct helpcode (Wanxiang style, no guide key) is on. Payload "0" off, "1" on with '/' ending a
-// four-key code, "2" on with '/' left as punctuation (FanyImeDirectHelpcode::PayloadFor). When on, TSF stops requiring
-// an odd chunk before the ';' final (FanyImeDirectHelpcode::AcceptsSemicolonFinalAt); with "1" it also eats '/' after a
-// four-key code (FanyImeDirectHelpcode::AcceptsSlashAt). Single-character payload, same rule as opcode 28; a DLL that
-// only knows "0"/"1" drops "2" and keeps its previous state.
-constexpr std::uint32_t DirectHelpcodeChanged = 30;
-// Whether the uppercase trigger of shuangpin mid-sentence helpcode is in effect (mid-sentence helpcode on, uppercase
-// trigger checked, shuangpin, direct helpcode off). Payload "0"/"1". TSF still eats letters as before; the flag only
-// changes how it counts the chunk before '`' / ';' (FanyImeMidSentenceHelpcode::ChunkStart with uppercase blocks).
-constexpr std::uint32_t MidSentenceHelpcodeUppercaseChanged = 31;
-// Which prefix opens V mode (number to Chinese, arithmetic). Payload "0" off, "1" uppercase V only (shuangpin),
-// "2" V or v (quanpin); see FanyImeVModeInput::Trigger. TSF then eats digits and . + - * / ( ) after the prefix
-// (FanyImeVModeInput::AcceptsAt). Single-character payload, same rule as opcode 28.
-constexpr std::uint32_t VModeChanged = 32;
-// Whether language-switch hotkeys commit raw composition, then cycle Chinese/Japanese/English. Payload "0"/"1".
-// Separate from InputModeChanged so old DLLs retain its active-language meaning and ignore this switch.
-constexpr std::uint32_t TrilingualCycleChanged = 33;
 // Whether the AI assistant uploads the committed-text context. Payload "0"/"1". Only while it is "1" does the DLL
 // read the focused field's input scope and mark password fields with FanyImePipeFlags::SensitiveField, so with
 // the assistant off the key path does no extra TSF work.
 constexpr std::uint32_t AiContextUploadChanged = 34;
-// UI-less hosts only: the Server replaced the candidate page outside a key reply (cloud/AI suggestion, reranking,
-// mixed English). Payload has the UiLessComposition shape "<preedit>\t<page>\t<selection>\t<generation>" with an
+// UI-less hosts only: the Server replaced the candidate page outside a key reply (cloud/AI suggestion, reranking).
+// Payload has the UiLessComposition shape "<preedit>\t<page>\t<selection>\t<generation>" with an
 // empty preedit; see FanyImeUiLessPage. Without it the host keeps drawing the page it read on the last key while
 // digits commit from the new one.
 constexpr std::uint32_t UiLessCandidatesChanged = 35;
-// Temporary R-mode policy: one character 0..3, see temporary_japanese_input.h.
-constexpr std::uint32_t TemporaryJapanesePolicyChanged = 36;
-// Which keys open a shuangpin end helpcode block while the end helpcode is indirect (triggered by a guide key instead
-// of being read off the input shape). Payload one character '0'..'7', see FanyImeEndHelpcode::PayloadFor: bit 1 '`',
-// bit 2 ';', bit 4 uppercase. TSF eats '`' / ';' that can start a block (FanyImeMidSentenceHelpcode::
-// AcceptsEndMarkerAt) and records them as FanyImeMidSentenceHelpcode::kEndMarker; with the uppercase bit it counts an
-// uppercase end block as no keys of the chunk. Older DLLs ignore the opcode and keep treating the keys as punctuation.
-constexpr std::uint32_t EndHelpcodeTriggersChanged = 37;
 // Which keys produce the enumeration comma 、 under Chinese punctuation. Payload one character '1'..'3', see
 // FanyImeEnumerationComma::PayloadFor: bit 1 '\', bit 2 '/'. A key whose bit is clear is not Chinese punctuation and
 // passes through as itself. Older DLLs ignore the opcode and keep '\' only.
@@ -505,18 +438,6 @@ constexpr std::uint32_t EnumerationCommaKeysChanged = 38;
 // FanyImePipeFlags::HorizontalArrowSelection and applies the Server's answer instead of moving the caret itself.
 // Older DLLs ignore the opcode and keep moving the caret.
 constexpr std::uint32_t HorizontalArrowSelectionChanged = 39;
-// Retired: the Server no longer sends this. A finished background download is offered from the
-// settings window's About page instead of a modal prompt in the host, and the Server no longer
-// handles "InstallUpdate|<file name>" on the Aux pipe. The number stays reserved so older DLLs
-// never misread a future opcode. Former payload: version, installer path, installer file name.
-constexpr std::uint32_t UpdateInstallerReady = 40;
-// Which keys enter the shuangpin end helpcode while direct helpcode is on (helpcode.shuangpin_direct_helpcode_end_
-// trigger, keys from the end helpcode trigger settings). Payload one character, FanyImeEndHelpcode::PayloadFor with
-// the uppercase bit always clear: bit 1 '`', bit 2 ';'; "0" when either switch is off or the active scheme is not
-// shuangpin. The DLL sends such a key at the end of a FanyImeDirectHelpcode::AcceptsEndTriggerAt composition, and
-// Backspace over the end block it opened (IsEndTriggerBackspaceAt), as Server-authoritative keys and rebuilds its
-// buffer from the Server's CompositionRestored reply. Older DLLs ignore the opcode and keep the keys as punctuation.
-constexpr std::uint32_t DirectHelpcodeEndTriggerChanged = 41;
 // Drop the current composition without committing anything, as Esc does. Sent only to a client that
 // negotiated FanyImeProtocol::ServerCompositionCancel, after the Server cleared its own composition for a
 // shortcut it caught in its keyboard hook (the DR Dict preedit lookup, which some hosts never hand to TSF).
@@ -524,14 +445,8 @@ constexpr std::uint32_t DirectHelpcodeEndTriggerChanged = 41;
 constexpr std::uint32_t CancelComposition = 42;
 // VoiceInsertReceipt capability, payload encoded by voice_insert_receipt.h.
 constexpr std::uint32_t InsertVoiceText = CancelComposition + 1;
-// Which paging key groups turn the next letter into an end helpcode (helpcode.paging_helpcode_*, intersected with
-// the enabled general.paging_* groups). Payload one character, FanyImePagingHelpcode::PayloadFor: '0' plus bit 1
-// '-'/'=', bit 2 ','/'.', bit 4 '['/']', bit 8 Tab, bit 16 PageUp/PageDown; "0" when the active scheme has no
-// helpcode to filter with. The DLL then sends the letter right after such a paging key, and Backspace over a short end
-// block, with FanyImePipeFlags::PagingHelpcodeRewrite and rebuilds its buffer from the CompositionRestored reply.
-// Older DLLs ignore the opcode and keep treating the letter as pinyin.
-constexpr std::uint32_t PagingHelpcodeKeysChanged = 44;
-constexpr std::uint32_t MaxKnown = PagingHelpcodeKeysChanged;
+constexpr std::uint32_t MaxKnown = InsertVoiceText;
+
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

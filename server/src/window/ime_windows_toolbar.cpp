@@ -185,7 +185,7 @@ void LayoutFloatingToolbar(HWND hwnd, bool reset_to_default_corner, FLOAT scaleO
         posX = pos.x;
         posY = pos.y;
     }
-    // Never touch Z-order here: HWND_TOP would cover an open tray menu. Topmost
+    // Never touch Z-order here: HWND_TOP would cover other topmost windows. Topmost
     // for the toolbar is owned by EnsureSmallWindowsTopmost / lazy pin order.
     SetLastError(0);
     const BOOL ok = SetWindowPos(hwnd, nullptr, posX, posY, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -417,8 +417,8 @@ void RevealAutoHiddenFloatingToolbar(const wchar_t *reason)
 namespace
 {
 // Windows' own auxiliary input surfaces (the emoji panel, the touch keyboard) are
-// hosted by the Windows text input host, and this product's own panels (tray menu,
-// emoji / keyboard / handwriting) either belong to this process or live beside the
+// hosted by the Windows text input host, and this product's own panels (
+// emoji) either belong to this process or live beside the
 // Server in the same installation. The TIP treats focus moving to them as a
 // temporary suspension and deliberately keeps the toolbar up (see
 // floating_toolbar_visibility_policy.h and windows/src/Thread/ThreadFocusSink.cpp),
@@ -649,13 +649,6 @@ void ApplyConfiguredFloatingToolbarVisibility(const wchar_t *reason)
         // exit. Only resize for the current DPI.
         LayoutFloatingToolbar(::global_hwnd_ftb, false);
         EnsureSmallWindowsTopmost(L"show-floating-toolbar");
-        // Ensure may pin FTB last while the tray menu is open; put the menu
-        // back on top without a visible flash. IsWindowVisible() cannot express
-        // "open" here: the menu host spends all of startup visible-but-cloaked.
-        if (IsTrayMenuOpenToUser())
-        {
-            RaiseTrayMenuAboveSmallWindows(L"after-show-floating-toolbar");
-        }
         // Still hidden here, so putting the alpha back cannot flash.
         RestoreFloatingToolbarAlpha();
         if (!is_visible)
@@ -731,7 +724,7 @@ void RemeasureFloatingToolbarAfterDpiChange(HWND /*hwnd*/)
 LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
     // The floating toolbar is persistent, so it cannot rely on being re-themed
-    // on the next show (unlike the tray menu, which re-themes on every open).
+    // on the next show.
     if (IsSystemLightDarkToggle(message, lParam) && FloatingToolbarPresenter::Instance().IsBound())
     {
         FloatingToolbarPresenter::Instance().ApplyTheme();

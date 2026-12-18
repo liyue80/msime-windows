@@ -1,5 +1,4 @@
-// 在线服务配置：语音输入（识别与润色的提供商、凭证槽位、热键）、AI 助手、翻译服务（腾讯 TMT、自定义翻译、小牛翻译）
-// 和这些服务共用的网络代理。哔哩哔哩 Index-Translate 不需要凭据，只存模型。
+// 在线服务配置：语音输入（识别与润色的提供商、凭证槽位、热键）、AI 助手和这些服务共用的网络代理。
 #include "config/ime_config_internal.h"
 #include <algorithm>
 #include <cctype>
@@ -269,10 +268,6 @@ bool SetAiAssistantProviders(const std::vector<AiAssistant::AiProvider> &entries
     return true;
 }
 
-// 旧的 enabled 开关不再单独落盘，改成切换 [translation].provider：打开即选中该服务，关掉当前
-// 生效的服务回落到腾讯云，和旧版两个布尔都为 false 时的效果一致。
-
-
 std::string NormalizeNetworkProxyServer(const std::string &value)
 {
     const auto not_space = [](unsigned char ch) { return !std::isspace(ch); };
@@ -531,7 +526,6 @@ bool SetConfiguredAiAssistantString(const std::string &key, const std::string &v
 {
     if (!ApplyAiAssistantString(key, value))
         return false;
-    // 候选词翻译选了 AI 辅助时复用这里的服务商、地址、Token 与模型。
     return true;
 }
 
@@ -569,7 +563,6 @@ bool SetConfiguredAiAssistantProviderValue(std::string_view provider, std::strin
     // 与 ApplyAiAssistantString 的 endpoint/model 分支保持一致：active 与单值键都跟随注册表解析。
     AiAssistant::ProviderStore::ResolveActive(g_ai_assistant.active, g_ai_assistant.endpoint, g_ai_assistant.model,
                                               g_ai_assistant.provider, g_ai_assistant.providers);
-    // 注册表写失败时内存与 config.toml 已经改过，翻译快照仍要跟着更新，否则两边各说各话。
     const bool saved = builtin || SaveAiProviderStore();
     return saved;
 }

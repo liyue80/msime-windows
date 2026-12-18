@@ -1169,7 +1169,7 @@ std::string AiProviderForMode(const std::string &mode, const std::string &provid
     return provider == "jev" || provider.empty() ? "deepseek" : provider;
 }
 
-std::string AiTranslationProvider(const SettingsModel &model, const std::string &provider)
+std::string AiProviderForValidation(const SettingsModel &model, const std::string &provider)
 {
     if (provider != "jev")
         return provider;
@@ -1291,10 +1291,9 @@ ActiveAiConfig ReadActiveAiConfig(const SettingsModel &model)
 {
     ActiveAiConfig config;
     const Json *providers = model.Find("ai_assistant.providers");
-    // 翻译复用的是 Chat Completions 服务商。AI 联想处在选择器模式时，取生成式上次用的那家，
-    // 与 PublishTranslationConfig 的取值口径保持一致。
+    // AI 联想处在选择器模式时，取生成式上次用的那家服务商。
     const std::string active = model.GetString("ai_assistant.provider", "deepseek");
-    config.provider = AiTranslationProvider(model, active);
+    config.provider = AiProviderForValidation(model, active);
 
     const auto readSlot = [&](const std::string &base) {
         const Json *map = model.Find("ai_assistant." + base + "s");
@@ -1331,7 +1330,7 @@ ActiveAiConfig ReadActiveAiConfig(const SettingsModel &model)
             config.token = TrimAscii(found->get<std::string>());
     }
     // 与 ime_config.cpp 的加载顺序一致：单值 token 只给当前服务商兜底。别家的槽位空着就是没填，
-    // 否则翻译页会把「实际发空 token」的配置判成可用。
+    // 否则会把「实际发空 token」的配置判成可用。
     if (config.token.empty() && active == config.provider)
         config.token = TrimAscii(model.GetString("ai_assistant.token"));
     config.tokenSet = !IsPlaceholderToken(config.token);

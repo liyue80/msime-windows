@@ -19,9 +19,8 @@ inline bool IsUiOnlyCandidateSource(CandidateSource source)
 }
 
 // Session expansion rebuilds local candidates; asynchronous results only live in the UI list.
-// Quick phrases are rebuilt by the caller, so carry over only asynchronous sources, deduplicating
-// against the expanded list before applying the same ordering policy as worker callbacks.
-// Returns false when the list did not change.
+// Carry over asynchronous sources, deduplicating against the expanded list before applying the
+// same ordering policy as worker callbacks. Returns false when the list did not change.
 inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &ui, std::vector<WordItem> expanded)
 {
 
@@ -29,7 +28,7 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
     {
         // 翻页扩展只追加尚未显示的候选。引擎可能已经有新的重排结果，不能挪动用户正在选的项。
         // 扩展结果是整份本地候选，按「词 + 拼音 + 来源 + 写法」逐条抵掉已显示的那些：同字不同音、
-        // 快捷短语与词库同字、同一底词的不同繁体写法都是各自独立的候选，不能只按字去重。界面独有的
+        // 同一底词的不同繁体写法是各自独立的候选，不能只按字去重。界面独有的
         // 异步候选扩展里重建不出来，和非选词路径一样按字挡掉与它同字的本地候选。
         // 两个底词撞写法时归属按整张列表定（见 ExpandTraditionalVariants）：整份候选里多出一个先前没显示的
         // 底词，一种已显示的写法可能改归它，例如追加批里的「著」收回「着」组的台湾写法「著」、排在「臺」词条

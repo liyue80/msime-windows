@@ -41,7 +41,7 @@ std::vector<std::string> cut_one_piece_min_segments(const std::string &pinyin, b
 std::vector<Segments> enumerate_min_segmentations(const std::string &pinyin, size_t path_limit);
 bool is_complete_pinyin_input(const std::string &pinyin);
 // j/q/x/y 后面的 v 只是 u 的别名（jv、jve、xvan、yvn……）：这几个声母没有保留鱼眼的
-// 合法音节，词库、解码器和双拼都只认 u 写法。
+// 合法音节，词库和解码器都只认 u 写法。
 bool is_jqxy_v_alias(const std::string &syllable);
 // ü 的两种写法归到词库存的那一种：j/q/x/y 系写 u（xvan→xuan），l/n 系的 nue/lue 写 v
 // （→nve/lve），其余原样返回。nu/lu 是真实音节，n/l 系只改整段等于 nue/lue 的。词库查询、
@@ -82,7 +82,7 @@ inline constexpr unsigned autocorrect_types_from_switches(const bool transpositi
 // 掩码下手误别名层（cut_pinyin_by_mode 的 include_correction_aliases）是否生效。
 // 别名层是「换位形状 / 多一个 h / 漏一个 g」这类拼写层改写，只归换位与邻键两个开关管，
 // 漏字 / 多字开关独立后也不带别名层：只带后两位的掩码按「关」处理。方案、词典、
-// 辅助码与排序上下文 key 都按这一条判断，避免各层对同一个掩码给出不同的切分。
+// 排序上下文 key 也按这一条判断，避免各层对同一个掩码给出不同的切分。
 inline constexpr bool correction_aliases_enabled(unsigned autocorrect_types)
 {
     return (autocorrect_types & (kAutocorrectTransposition | kAutocorrectNeighbor)) != 0;

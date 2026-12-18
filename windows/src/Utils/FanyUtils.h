@@ -15,8 +15,6 @@ std::string::size_type count_utf8_chars(const std::string &str);
 // (%LOCALAPPDATA%\metasequoiaime by default; the installer may place it on another volume).
 // Returns TRUE for Chinese (default), FALSE for English.
 BOOL ReadConfiguredDefaultImeModeChinese();
-// Read input.mode from the shared config. TRUE when Japanese input is active.
-BOOL ReadConfiguredJapaneseInputMode();
 // Read input.punctuation_lock from shared config.toml.
 // 0 = follow IME, 1 = always Chinese punctuation, 2 = always English punctuation.
 int ReadConfiguredPunctuationLock();
@@ -40,22 +38,4 @@ SwitchLanguageHotkeys ReadConfiguredSwitchLanguageHotkeys();
 // Whether input.vim_mode_apps in shared config.toml lists this host process; cached, disabled by default.
 bool ReadConfiguredVimMode();
 
-// Which taskbar language-bar buttons to show. Read from [language_bar] in the
-// shared config.toml; a missing key or file defaults to visible, so an absent
-// config keeps every button on. `enabled` is the master switch: when false, no
-// language-bar button is registered regardless of the per-button flags.
-struct LanguageBarVisibility
-{
-    bool enabled = true;
-    bool ime_mode = true;
-    bool double_single_byte = true;
-    bool punctuation = true;
-};
-// Read language_bar.enabled / show_ime_mode / show_double_single_byte / show_punctuation.
-LanguageBarVisibility ReadConfiguredLanguageBarVisibility();
-
-// Whether the candidate glosses are on (general.candidate_translations). The two translation
-// chords, Ctrl+Enter and Ctrl+1..9, hang off it and are otherwise always on: with the glosses
-// turned off there is nothing to commit, so the chords must not be taken from the host either.
-bool ReadConfiguredCandidateTranslationsEnabled();
 } // namespace FanyUtils

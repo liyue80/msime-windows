@@ -9,8 +9,6 @@ namespace
 {
 constexpr wchar_t kSettingsWindowClass[] = L"MetasequoiaImeSettingsWindow";
 constexpr wchar_t kEmojiPanelWindowClass[] = L"msimeui.EmojiPanel";
-constexpr wchar_t kKeyboardPanelWindowClass[] = L"msimeui.KeyboardDemo";
-constexpr wchar_t kHandwritingPanelWindowClass[] = L"msimeui.HandwritingDemo";
 constexpr UINT kActivateSettings = WM_APP + 1;
 constexpr UINT kOpenSettingsAbout = WM_APP + 2;
 constexpr UINT kQuitSettings = WM_APP + 5;
@@ -111,24 +109,4 @@ bool OpenEmojiPanelApplication()
 bool CloseEmojiPanelApplication()
 {
     return CloseApplication(kEmojiPanelWindowClass);
-}
-
-bool OpenKeyboardPanelApplication()
-{
-    return OpenSiblingApplication(L"MetasequoiaImeKeyboardPanel.exe", kKeyboardPanelWindowClass);
-}
-
-bool CloseKeyboardPanelApplication()
-{
-    return CloseApplication(kKeyboardPanelWindowClass);
-}
-
-bool OpenHandwritingPanelApplication()
-{
-    return OpenSiblingApplication(L"MetasequoiaImeHandwritingPanel.exe", kHandwritingPanelWindowClass);
-}
-
-bool CloseHandwritingPanelApplication()
-{
-    return CloseApplication(kHandwritingPanelWindowClass);
 }

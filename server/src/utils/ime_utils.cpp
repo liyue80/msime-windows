@@ -17,7 +17,6 @@ std::wstring GetPreedit()
 
 std::wstring GetPreeditWithCaretMarker()
 {
-    const auto &composition = GlobalIme::composition;
     std::wstring preedit = GetPreedit();
     const std::string &raw = GlobalIme::composition.raw_input_with_cases;
     const size_t caret = (std::min)(GlobalIme::composition.caret_position, raw.size());

@@ -745,15 +745,6 @@ VisualPtr BuildAppearancePage(PageContext &context)
             options.horizontal = horizontal;
             options.pageSize = static_cast<size_t>(model->GetInt("appearance.page_size", 6));
             options.preedit = model->GetString("appearance.candidate_window_preedit_style", "pinyin") != "empty";
-            const std::string schema = model->GetString("input.schema", "shuangpin");
-            if (schema == "quanpin")
-                options.helpcode = model->GetBool("helpcode.quanpin_helpcode", true) &&
-                                   model->GetBool("helpcode.show_qp_helpcode_in_candidate_window", true);
-            else if (schema == "shuangpin")
-                options.helpcode = model->GetBool("helpcode.shuangpin_helpcode", true) &&
-                                   model->GetBool("helpcode.show_sp_helpcode_in_candidate_window", true);
-            else
-                options.helpcode = false;
             // 翻页箭头与卷轴展开按钮由预览按皮肤清单自己决定，与候选窗同一套判定。
             const Json *external = skinpreview::FindExternalSkin(*model, skin);
             previewBox->SetDecorated(skinpreview::HasDecorationInLayout(external, horizontal));
@@ -909,8 +900,6 @@ VisualPtr BuildAppearancePage(PageContext &context)
         details->Add(SurfaceRow(context, L"悬浮工具栏主题", "appearance.theme_ftb"));
         details->Add(SurfaceRow(context, L"菜单主题", "appearance.theme_menu"));
         details->Add(SurfaceRow(context, L"表情面板主题", "appearance.theme_emoji"));
-        details->Add(SurfaceRow(context, L"屏幕键盘主题", "appearance.theme_screen_keyboard"));
-        details->Add(SurfaceRow(context, L"手写识别板主题", "appearance.theme_handwriting"));
         details->Add(SurfaceRow(context, L"语音输入弹出条主题", "appearance.theme_voice"));
         // .theme-surface-details { margin: 4px 0 0 18px }
         details->SetMargin({18.0f, 4.0f, 0.0f, 0.0f});
@@ -996,8 +985,6 @@ VisualPtr BuildAppearancePage(PageContext &context)
         MakeRow(L"行内预编辑", L"",
                 BindDropdown(context, "appearance.tsf_preedit_style",
                              Options({{"raw", L"原始按键"}, {"pinyin", L"拼音分词"}, {"empty", L"不显示"}}))),
-        MakeRow(L"双拼显示转换后的全拼", L"双拼方案下，原始按键显示不带分词符号的全拼，拼音分词显示带分词符号的全拼",
-                BindToggle(context, "appearance.tsf_preedit_shuangpin_quanpin")),
     }));
 
     // 候选窗预编辑
@@ -1005,8 +992,6 @@ VisualPtr BuildAppearancePage(PageContext &context)
         MakeRow(L"候选窗预编辑", L"",
                 BindDropdown(context, "appearance.candidate_window_preedit_style",
                              Options({{"pinyin", L"拼音分词"}, {"empty", L"不显示"}}))),
-        MakeRow(L"双拼显示转换后的全拼", L"双拼方案下，候选窗预编辑显示带分词符号的全拼",
-                BindToggle(context, "appearance.candidate_window_preedit_shuangpin_quanpin")),
     }));
 
     return page.Build();

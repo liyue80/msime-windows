@@ -46,9 +46,6 @@ selected = "#3e3e3eb9"
 hover = "#414141"
 show_selected_bar = true
 # 单词 Notion Purple，与强调色同一色相；词性 Notion Pink。
-translation = "#9A6DD7"
-translation_pos = "#E255A180"
-translation_separator = "#9A6DD773"
 
 [candidate.dark.menu]
 background = "#2D2D2D"
@@ -65,9 +62,6 @@ accent = "#6B69D6"
 selected = "#E8E8E8"
 hover = "#ECECEC"
 show_selected_bar = true
-translation = "#6940A5"
-translation_pos = "#AD1A7280"
-translation_separator = "#6940A573"
 
 [candidate.light.menu]
 background = "#FFFFFF"

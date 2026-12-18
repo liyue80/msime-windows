@@ -13,7 +13,7 @@ namespace FanyImeIpc
 inline constexpr size_t kSingleLetterCandidateLimit = 24;
 
 /**
- * 组页时查询结果在固定位置与快捷短语放好之后的整理：单字母输入先截到 kSingleLetterCandidateLimit 个候选，
+ * 组页时查询结果在固定位置放好之后的整理：单字母输入先截到 kSingleLetterCandidateLimit 个候选，
  * 再用 expand_spellings 展开繁体写法（截的是候选个数，不切开写法组），最后把字母词放进普通候选的位置
  * （PlaceQueriedLatinWords，page_size 是每页候选数）。
  */

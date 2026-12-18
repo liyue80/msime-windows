@@ -90,14 +90,6 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
         bool shift = IsKeyPressed(VK_SHIFT);
         bool win = IsKeyPressed(VK_LWIN) || IsKeyPressed(VK_RWIN);
 
-        // Ctrl + Shift + Win + K opens the standalone screen keyboard. Consume the
-        // shortcut so the foreground application does not receive a stray K.
-        if (ctrl && shift && win && !alt && p->vkCode == 'K')
-        {
-            OpenKeyboardPanelApplication();
-            return 1;
-        }
-
         //
         // Ctrl + Shift + Alt + T to terminate
         //
@@ -105,8 +97,6 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
         {
             CloseSettingsApplication();
             CloseEmojiPanelApplication();
-            CloseKeyboardPanelApplication();
-            CloseHandwritingPanelApplication();
             ExitProcess(WatchdogProtocol::kStopExitCode);
         }
 
@@ -166,29 +156,6 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 
     // 放行其他程序
     return CallNextHookEx(g_hHook, nCode, wParam, lParam);
-}
-
-LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
-{
-    if (nCode >= 0)
-    {
-        if (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN)
-        {
-            MSLLHOOKSTRUCT *p = (MSLLHOOKSTRUCT *)lParam;
-            POINT pt = p->pt;
-
-            RECT rc;
-            GetWindowRect(global_hwnd_menu, &rc);
-            if (!PtInRect(&rc, pt))
-            {
-                FTB_DIAG_LOGF(L"menu hide on click-outside {}", DescribeTrayMenuHostState());
-                ShowWindow(global_hwnd_menu, SW_HIDE);
-                UnhookWindowsHookEx(g_mouseHook);
-                g_mouseHook = nullptr;
-            }
-        }
-    }
-    return CallNextHookEx(g_mouseHook, nCode, wParam, lParam);
 }
 
 void CALLBACK WinEventProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject, LONG, DWORD, DWORD)

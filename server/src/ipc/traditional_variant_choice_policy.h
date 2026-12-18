@@ -51,10 +51,10 @@ struct VariantChoiceScope
     bool traditional_character_set = false;
 };
 
-/** 只有候选显示的是繁体写法时（繁体字形、非日语方案、非 U 模式）才读写写法记录。 */
+/** 只有候选显示的是繁体写法时才读写写法记录。 */
 inline bool RemembersVariantChoices(const VariantChoiceScope &scope)
 {
-    return ShouldConvertCandidateTextToTraditional(scope.traditional_character_set, false, false);
+    return ShouldConvertCandidateTextToTraditional(scope.traditional_character_set);
 }
 
 enum class VariantChoiceAction
@@ -84,7 +84,7 @@ inline bool IsCompleteVariantChoiceChange(const VariantChoiceChange &change)
 
 /**
  * 候选 item 读写繁体写法记录用的全拼键，就是它的 canonical_pinyin。没有 canonical 全拼的候选返回空，
- * 不读也不写记录：它的 pinyin 字段可能是原始双拼码或简拼，不能当全拼键用。
+ * 不读也不写记录：它的 pinyin 字段可能是简拼，不能当全拼键用。
  */
 inline std::string VariantChoiceKeyOf(const WordItem &item)
 {
@@ -93,7 +93,7 @@ inline std::string VariantChoiceKeyOf(const WordItem &item)
 
 /**
  * 选中、置顶或固定 item 有没有可能改写法记录，只看 item 自己的字段，不查转换器：
- * 不是日语候选、有底词、有显示的写法，且不是这组当前排第一的写法（variant_rank > 0）。
+ * 有底词、有显示的写法，且不是这组当前排第一的写法（variant_rank > 0）。
  * 为假时 VariantChoiceForSelection 一定返回空，调用方据此先跳过地区默认写法的计算（要过三遍 OpenCC）。
  */
 inline bool SelectionCanChangeVariantChoice(const WordItem &item)
@@ -163,9 +163,8 @@ inline std::optional<VariantChoiceChange> VariantChoiceForComposedWord(const Var
 }
 
 /**
- * 删除候选 item 时要连带删掉写法记录的底词：不论简体、繁体还是 U 模式都删。只有拼音（全拼、双拼）候选
- * 删的是拼音词库里的底词；五笔、日语候选删的是各自码表或词库里的词，同形的拼音底词还在，返回空。
- * 日语方案下、item 没有底词时也返回空。
+ * 删除候选 item 时要连带删掉写法记录的底词：不论简体还是繁体都删。拼音候选删的是拼音词库里的底词；
+ * item 没有底词时返回空。
  */
 inline std::optional<std::string> VariantChoiceWordToForgetOnDelete(const VariantChoiceScope &scope,
                                                                     const WordItem &item)

@@ -89,8 +89,6 @@ enum KEYSTROKE_FUNCTION
     FUNCTION_MOVE_RIGHT_SEGMENT,
 
     // Server-authoritative composition text and language destination.
-    FUNCTION_CYCLE_INPUT_MODE,
-    FUNCTION_TOGGLE_ENGLISH_CANDIDATES,
 
     // Plain Left / Right while a horizontal candidate window is shown (UsesHorizontalArrowSelection): the Server
     // either moves the highlight or moves the caret and answers with the authoritative caret. Append-only, like
@@ -102,12 +100,6 @@ enum KEYSTROKE_FUNCTION
     // appended a literal '-' to the raw spelling. The payload is the ordinary
     // creating-word frame. Append-only, like every function above.
     FUNCTION_APPLY_COMPOSITION_RESTORE,
-
-    // Direct helpcode end trigger (UsesDirectHelpcodeEndTrigger): '`' / ';' that enters the end helpcode, and Backspace
-    // over the end block it opened. The Server rewrites the raw spelling (or answers the key as punctuation when it
-    // cannot), so the key goes through the async Server-candidate-key path and TSF applies the reply instead of
-    // editing its buffer. Append-only, like every function above.
-    FUNCTION_SERVER_COMPOSITION_REWRITE,
 
     // Home / End inside a composition: move the caret to the start / end of the raw spelling. Like plain Left /
     // Right, TSF moves its own caret and the Server mirrors the move on the same key. Append-only, like every

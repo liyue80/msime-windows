@@ -444,7 +444,7 @@ bool MergeUserDictionary(const std::filesystem::path &local_db, const std::files
 
     // 合并 user_dictionary_operations 与 user_latin_words。字母词是用户在设置页亲手加的词，
     // 有日志时归档里的文本词库会被整批跳过，不在这里合并它就永远同步不过来。
-    // 其余调频状态表（固定位置、槽位、日期格式顺序）是每台设备自己的使用习惯，跨机合并
+    // 其余调频状态表（固定位置）是每台设备自己的使用习惯，跨机合并
     // 没有确定语义，这一版不动它们。
     // 种子词库在 SQL 里按集合合并，远端库要附加到本地连接上；ATTACH 不能放进事务里。
     const bool remote_has_seeds = RemoteHasSeedTables(remote_db, message);

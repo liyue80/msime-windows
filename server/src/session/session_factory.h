@@ -5,5 +5,3 @@
 #include <string>
 
 std::shared_ptr<IInputSession> CreateInputSessionFromConfig();
-std::string DescribeConfiguredInputSessionBackendFromConfig();
-std::string DescribeEffectiveInputSessionBackendFromConfig();

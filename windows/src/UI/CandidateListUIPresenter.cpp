@@ -60,7 +60,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
         {
             if (pendingCommitCandidate.find(L'\n') != std::wstring::npos)
             {
-                // 多行快捷短语：整段塞进组合后 Chromium 系宿主（QQ、Electron）会重排内容。
+                // 多行文本：整段塞进组合后 Chromium 系宿主（QQ、Electron）会重排内容。
                 return _CommitMultilineCandidate(ec, pContext, pendingCommitCandidate);
             }
             candidateString.Set(pendingCommitCandidate.c_str(), pendingCommitCandidate.length());

@@ -77,7 +77,7 @@ bool SetConfiguredPagingBracketsEnabled(bool enabled)
 std::wstring FormatPagingCommaPeriodWorkerPayload()
 {
     // data[0] = paging flag for legacy clients; "|style" is ignored by old TSF.
-    // The style is the effective one: raw turns into pinyin while shuangpin shows its quanpin.
+    // The style is the effective one.
     return (g_paging_comma_period_enabled ? L"1|" : L"0|") + string_to_wstring(GlobalSettings::getTsfPreeditStyle());
 }
 

@@ -5,8 +5,8 @@
 ## 实现范围
 
 `quanpin::rerank_dictionary_candidates` 对完整读音匹配的前 32 个词库候选做后台重排，
-全拼在 `query_exact` 合并完成后接入，双拼在 `generateSeries` 合并完成后接入。
-只交换这些词库行的位置，保留候选来源、读音和权重，不写回数据库。
+在 `query_exact` 合并完成后接入。只交换这些词库行的位置，保留候选来源、读音和权重，
+不写回数据库。
 
 评分复用轻量 `sentence-model.safetensors` 和 `RescoreWorker`，参考最近 64 个字符
 （先剔除模型读不懂的字符，见下文「词表外字符与 `<unk>`」）。
@@ -14,8 +14,7 @@
 「冬天会下大」后「雪」相对「学」的分差较小，沿用整句的 50% 比例会被词频抵消，
 所以本实验使用独立比例。它不是保证任意语境都选对的规则系统。
 
-生成整句、在线候选、前缀词、模糊音、纠错读音不参与这一轮排序。辅助码与手动固定
-位置仍在后续流程生效。无前文、无模型或关闭开关时保持原排序。
+生成整句、在线候选、前缀词、模糊音和纠错读音不参与这一轮排序。手动固定位置仍在后续流程生效。无前文、无模型或关闭开关时保持原排序。
 
 重排结果写入既有 series cache；上文变化与后台完成时沿用原有的失效和重查链路。
 后台键包含模型、前文、候选列表、先验分数和评分参数，避免词库与整句互用不兼容结果。
@@ -34,10 +33,10 @@ Server 配置读写、出厂模板、开发模板、设置进程 snapshot/update
 
 ```powershell
 $env:METASEQUOIA_IME_DATA_DIR = '<隔离测试数据目录>'
-ctest --test-dir engine/build-local -C Release -R '^neural_sentence$' --output-on-failure
+ctest --test-dir engine/build-release -C Release -R '^candidate_consistency$' --output-on-failure
 ```
 
-覆盖全拼 `xue` / 小鹤双拼 `xt` 在「冬天会下大」后提升「雪」，换成
+覆盖全拼 `xue` 在「冬天会下大」后提升「雪」，换成
 「我们正在学校里上」后提升「学」，以及「上海 / 伤害」的词组消歧。
 另外覆盖清空上下文、关闭开关、候选元数据保留、缓存先验/参数隔离，以及
 实际 `InputSession` 的手动固定首位覆盖模型结果。

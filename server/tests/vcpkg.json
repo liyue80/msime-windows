@@ -1,7 +1,0 @@
-{
-  "dependencies": [
-    "fmt",
-    "sqlite3",
-    "spdlog"
-  ]
-}

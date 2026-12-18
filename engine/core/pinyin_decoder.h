@@ -7,7 +7,7 @@
 
 namespace metasequoia
 {
-// 句中辅助码对 Google 解码的约束：拼音串里从 pinyin_offset 起的那个音节，只能解成
+// 音节约束对 Google 解码的约束：拼音串里从 pinyin_offset 起的那个音节，只能解成
 // accept 认可的汉字（UTF-8 单字）。约束在解码器内部建格子时生效，不是解完再筛。
 struct DecoderCharConstraint
 {
