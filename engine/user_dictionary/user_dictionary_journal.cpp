@@ -2153,6 +2153,13 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
         const bool user_owned_row = sqlite3_column_int(rows.get(), 7) != 0;
         const int learning_state = sqlite3_column_int(rows.get(), 8);
         const std::int64_t learned_at = sqlite3_column_int64(rows.get(), 9);
+        // 旧版本把英文、五笔等已删除功能的记录也写进同一张日志。回放只恢复拼音记录；
+        // 其他记录留给下一次可写打开时的 schema 清理，不把它们算作回放失败。
+        if (kind != "pinyin")
+        {
+            ++result.skipped;
+            continue;
+        }
         // 换了词库时主库是新出厂的那份，这时查得到就是出厂词。临时行不写回（写回会把出厂权重压成
         // 临时权重），并从日志里删掉；放在过期判断之前，已过期的临时行也一样，否则到期清理会删掉出厂词。
         if (rebase && kind == "pinyin" && operation == "upsert" && learning_state == 1 &&

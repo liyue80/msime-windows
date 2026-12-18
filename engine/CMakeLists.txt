@@ -176,6 +176,13 @@ if(BUILD_TESTING)
     target_link_libraries(test_data_path PRIVATE MetasequoiaIme::Engine)
     add_test(NAME data_path COMMAND test_data_path)
 
+    add_executable(test_legacy_journal_replay tests/src/test_legacy_journal_replay.cpp)
+    if(MSVC)
+        target_compile_options(test_legacy_journal_replay PRIVATE /utf-8)
+    endif()
+    target_link_libraries(test_legacy_journal_replay PRIVATE MetasequoiaIme::Engine)
+    add_test(NAME legacy_journal_replay COMMAND test_legacy_journal_replay)
+
     add_executable(test_neural_model_format tests/src/test_neural_model_format.cpp)
     if(MSVC)
         target_compile_options(test_neural_model_format PRIVATE /utf-8)
