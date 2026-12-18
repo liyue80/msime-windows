@@ -251,7 +251,7 @@ std::wstring BuildConfigMessage()
         {"type", "configSnapshot"},
         {"data",
          {{"input",
-            {"character_set", GetConfiguredCharacterSet()},
+            {{"character_set", GetConfiguredCharacterSet()},
             {"default_ime_mode", GetConfiguredDefaultImeMode()},
             {"ime_mode_scope", GetConfiguredImeModeScope()},
             {"escape_keeps_selected_word", GetConfiguredEscapeKeepsSelectedWord()},
@@ -363,7 +363,7 @@ std::wstring BuildConfigMessage()
             {"autocorrect_neighbor", GetConfiguredQuanpinAutocorrectNeighbor()},
             {"autocorrect_deletion", GetConfiguredQuanpinAutocorrectDeletion()},
             {"autocorrect_insertion", GetConfiguredQuanpinAutocorrectInsertion()},
-            {"autocorrect_marker", GetConfiguredQuanpinAutocorrectMarker()}}}}};
+            {"autocorrect_marker", GetConfiguredQuanpinAutocorrectMarker()}}}}}};
     payload["protocolVersion"] = metasequoia::webview::Version;
     const std::string serialized = payload.dump();
     if (!metasequoia::webview::Validate(json::parse(serialized), "server"))
