@@ -142,35 +142,7 @@ CCompositionProcessorEngine::CCompositionProcessorEngine(_In_ CMetasequoiaIME *p
 
 CCompositionProcessorEngine::~CCompositionProcessorEngine()
 {
-    if (_pCompartmentConversion)
-    {
-        delete _pCompartmentConversion;
-        _pCompartmentConversion = nullptr;
-    }
-    if (_pCompartmentKeyboardOpenEventSink)
-    {
-        _pCompartmentKeyboardOpenEventSink->_Unadvise();
-        delete _pCompartmentKeyboardOpenEventSink;
-        _pCompartmentKeyboardOpenEventSink = nullptr;
-    }
-    if (_pCompartmentConversionEventSink)
-    {
-        _pCompartmentConversionEventSink->_Unadvise();
-        delete _pCompartmentConversionEventSink;
-        _pCompartmentConversionEventSink = nullptr;
-    }
-    if (_pCompartmentDoubleSingleByteEventSink)
-    {
-        _pCompartmentDoubleSingleByteEventSink->_Unadvise();
-        delete _pCompartmentDoubleSingleByteEventSink;
-        _pCompartmentDoubleSingleByteEventSink = nullptr;
-    }
-    if (_pCompartmentPunctuationEventSink)
-    {
-        _pCompartmentPunctuationEventSink->_Unadvise();
-        delete _pCompartmentPunctuationEventSink;
-        _pCompartmentPunctuationEventSink = nullptr;
-    }
+    ReleaseCompartmentObjects();
     if (_pOwnerThreadMgr)
     {
         _pOwnerThreadMgr->Release();
@@ -221,13 +193,82 @@ BOOL CCompositionProcessorEngine::SetupLanguageProfile(LANGID langid, REFGUID gu
     _ownerMsgWndHandle = Global::msgWndHandle;
 
     SetupPreserved(pThreadMgr, tfClientId);
+    ReleaseCompartmentObjects();
+    _pCompartmentConversion =
+        new (std::nothrow) CCompartment(pThreadMgr, tfClientId, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
     InitializeMetasequoiaIMECompartment(pThreadMgr, tfClientId);
     SetupPunctuationPair();
+    SetupCompartmentEventSinks(pThreadMgr, tfClientId);
     SetupKeystroke();
     SetupConfiguration();
 
 Exit:
     return ret;
+}
+
+void CCompositionProcessorEngine::ReleaseCompartmentSinks()
+{
+    if (_pCompartmentKeyboardOpenEventSink)
+    {
+        _pCompartmentKeyboardOpenEventSink->_Unadvise();
+        delete _pCompartmentKeyboardOpenEventSink;
+        _pCompartmentKeyboardOpenEventSink = nullptr;
+    }
+    if (_pCompartmentConversionEventSink)
+    {
+        _pCompartmentConversionEventSink->_Unadvise();
+        delete _pCompartmentConversionEventSink;
+        _pCompartmentConversionEventSink = nullptr;
+    }
+    if (_pCompartmentDoubleSingleByteEventSink)
+    {
+        _pCompartmentDoubleSingleByteEventSink->_Unadvise();
+        delete _pCompartmentDoubleSingleByteEventSink;
+        _pCompartmentDoubleSingleByteEventSink = nullptr;
+    }
+    if (_pCompartmentPunctuationEventSink)
+    {
+        _pCompartmentPunctuationEventSink->_Unadvise();
+        delete _pCompartmentPunctuationEventSink;
+        _pCompartmentPunctuationEventSink = nullptr;
+    }
+}
+
+void CCompositionProcessorEngine::ReleaseCompartmentObjects()
+{
+    ReleaseCompartmentSinks();
+    if (_pCompartmentConversion)
+    {
+        delete _pCompartmentConversion;
+        _pCompartmentConversion = nullptr;
+    }
+}
+
+void CCompositionProcessorEngine::SetupCompartmentEventSinks(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
+{
+    ReleaseCompartmentSinks();
+    _pCompartmentKeyboardOpenEventSink = new (std::nothrow) CCompartmentEventSink(CompartmentCallback, this);
+    _pCompartmentConversionEventSink = new (std::nothrow) CCompartmentEventSink(CompartmentCallback, this);
+    _pCompartmentDoubleSingleByteEventSink = new (std::nothrow) CCompartmentEventSink(CompartmentCallback, this);
+    _pCompartmentPunctuationEventSink = new (std::nothrow) CCompartmentEventSink(CompartmentCallback, this);
+
+    if (_pCompartmentKeyboardOpenEventSink)
+    {
+        _pCompartmentKeyboardOpenEventSink->_Advise(pThreadMgr, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
+    }
+    if (_pCompartmentConversionEventSink)
+    {
+        _pCompartmentConversionEventSink->_Advise(pThreadMgr, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
+    }
+    if (_pCompartmentDoubleSingleByteEventSink)
+    {
+        _pCompartmentDoubleSingleByteEventSink->_Advise(pThreadMgr,
+                                                        Global::MetasequoiaIMEGuidCompartmentDoubleSingleByte);
+    }
+    if (_pCompartmentPunctuationEventSink)
+    {
+        _pCompartmentPunctuationEventSink->_Advise(pThreadMgr, Global::MetasequoiaIMEGuidCompartmentPunctuation);
+    }
 }
 
 //+---------------------------------------------------------------------------

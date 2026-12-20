@@ -181,6 +181,9 @@ class CCompositionProcessorEngine
     void SetInitialCandidateListRange();
     void SetDefaultCandidateTextFont();
     void InitializeMetasequoiaIMECompartment(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
+    void ReleaseCompartmentSinks();
+    void ReleaseCompartmentObjects();
+    void SetupCompartmentEventSinks(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
 
     class XPreservedKey;
     void SetPreservedKey(const CLSID clsid, TF_PRESERVEDKEY &tfPreservedKey, _In_z_ LPCWSTR pwszDescription,

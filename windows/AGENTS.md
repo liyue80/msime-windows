@@ -245,7 +245,7 @@ Set-Location ..\server
 .\scripts\lcompile-release.ps1
 
 Set-Location ..\installer
-$version = (Get-Content ..\version.txt -Raw).Trim() + '-local'
+$version = '26.0.0-local'  # 示例值；按 installer/Output 中已有的最大本地版本递增修订号后填写（26.0.0-local、26.0.1-local…）
 .\Prepare-PackageFiles.ps1 -RepoRoot .. -TsfDirectory windows -ServerDirectory server -NoticesDirectory . -TargetVersion $version
 .\Sign-PackageBinaries-Local.ps1
 .\Compile-Installer.ps1 -TargetVersion $version

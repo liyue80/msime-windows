@@ -149,7 +149,7 @@ Set-Location ..\server
 .\scripts\lcompile-release.ps1
 
 Set-Location ..\installer
-$version = (Get-Content ..\version.txt -Raw).Trim() + '-local'
+$version = '26.0.0-local'  # 示例值；按 Output 中已有的最大本地版本递增修订号后填写
 .\Prepare-PackageFiles.ps1 -RepoRoot .. -TsfDirectory windows -ServerDirectory server -NoticesDirectory . -TargetVersion $version
 .\Sign-PackageBinaries-Local.ps1
 .\Compile-Installer.ps1 -TargetVersion $version
@@ -158,7 +158,7 @@ $version = (Get-Content ..\version.txt -Raw).Trim() + '-local'
 
 `Sign-PackageBinaries-Local.ps1` 和 `Sign-Installer-Local.ps1` 用的是本机测试证书，只用于内部安装验证；不要把本机证书指纹或私钥提交进仓库。
 
-只想要包、不想启动安装程序时，可以直接用 `.\test.ps1 -NoInstall`；版本默认从 `version.txt` 派生 `<版本>-local`，用 `-TargetVersion` 覆盖。
+只想要包、不想启动安装程序时，可以直接用 `.\test.ps1 -NoInstall`；版本默认从 `26.0.0` 起在 `Output` 中已有本地安装包的最大版本上递增修订号，并保留 `-local` 后缀，用 `-TargetVersion` 覆盖。
 
 ## 拆分 PR
 

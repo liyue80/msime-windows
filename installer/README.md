@@ -16,7 +16,7 @@
 | 证书 | 真实代码签名证书或 SignPath | 固定自签名证书（仓库 secret） | 每次运行现场生成 |
 | 版本号 | `0.7.1` | `0.7.1-nightly.<日期>.<commit>` | `0.7.1-dev.<日期>.<commit>` |
 
-版本号由 `Compile-Installer.ps1` 和 `Prepare-PackageFiles.ps1` 的 `-TargetVersion` 决定，默认 `0.0.1`；本地 `test.ps1` 默认从 `version.txt` 派生 `<版本>-local`。仓库不包含正式签名证书、私钥、指纹、编译好的 EXE/DLL、词库或安装包；公钥 `nightly-signing.cer` 随仓库分发，供用户导入 nightly 通道的信任。
+版本号由 `Compile-Installer.ps1` 和 `Prepare-PackageFiles.ps1` 的 `-TargetVersion` 决定，默认 `0.0.1`；本地 `test.ps1` 默认从 `26.0.0` 起在 `Output` 中已有完整包和轻量包的最大本地版本上递增修订号，并保留 `-local` 后缀（`26.0.0-local`、`26.0.1-local`…，轻量包文件名带 `_light`）。仓库不包含正式签名证书、私钥、指纹、编译好的 EXE/DLL、词库或安装包；公钥 `nightly-signing.cer` 随仓库分发，供用户导入 nightly 通道的信任。
 
 Dev build 的证书有效期 90 天；`sign-dev-build.ps1` 按本次运行在 `RUNNER_TEMP` 的指纹标记复用证书，不按 subject 猜证书。`import-dev-trust.ps1` 会在导入前检查证书到期时间。Nightly 的证书固定为仓库 secret，缺失时直接失败；`import-nightly-trust.ps1` 只需运行一次，后续 nightly 都可验证。Nightly 和 dev build 的版本带后缀，设置页不会提示升级。
 
@@ -64,7 +64,7 @@ cd installer
 pwsh -File .\test.ps1
 ```
 
-脚本依次构建 TSF 和 Server、准备打包文件、自签名包内二进制、编译安装包、自签名安装包并启动安装。默认版本从 `version.txt` 派生 `<版本>-local`；只构建不安装加 `-NoInstall`；`-TargetVersion` 可覆盖版本。`test-light.ps1` 和 `test-symbols.ps1` 分别验证轻量包和带符号包。
+脚本依次构建 TSF 和 Server、准备打包文件、自签名包内二进制、编译安装包、自签名安装包并启动安装。默认版本从 `26.0.0` 起递增并保留 `-local` 后缀；只构建不安装加 `-NoInstall`；`-TargetVersion` 可覆盖版本。`test-light.ps1` 和 `test-symbols.ps1` 分别验证轻量包和带符号包。
 
 `Sign-Installer-Local.ps1` 和 `Install.ps1` 只认 `Output\last-build.json` 记录的安装包；模式不符、包不存在或有更新的安装包时会报错。用 Inno Setup 图形界面编译的包用 `-InstallerPath` 指定。
 

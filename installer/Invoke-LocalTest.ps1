@@ -24,7 +24,7 @@ param(
     # 只构建安装包，不启动安装程序。仍会用本机测试证书签名（首次运行会创建证书并尝试写入
     # 本机受信任存储），所以只适合开发机，不要在 CI 或共享构建机上用。
     [switch]$NoInstall,
-    # 安装包版本；默认从仓库根的 version.txt 派生 <版本>-local。
+    # 安装包版本；默认从 26.0.0 起在 Output 中已有 -local 安装包的最大版本上递增修订号。
     [string]$TargetVersion
 )
 
@@ -41,15 +41,28 @@ try {
     $serverCompile = Join-Path $repoRoot 'server\scripts\lcompile-release.ps1'
 
     if (-not $TargetVersion) {
-        $versionFile = Join-Path $repoRoot 'version.txt'
-        if (-not (Test-Path -LiteralPath $versionFile -PathType Leaf)) {
-            throw "缺少版本文件：$versionFile"
+        # 本地测试包版本从 26.0.0 起递增（26.0.0-local、26.0.1-local ...），
+        # 不再跟随 version.txt，避免个人分支版本号回退。
+        $highestLocalVersion = $null
+        $outputDirectory = Join-Path $PSScriptRoot 'Output'
+        if (Test-Path -LiteralPath $outputDirectory -PathType Container) {
+            foreach ($existing in Get-ChildItem -LiteralPath $outputDirectory -File -Filter 'MetasequoiaIME_Setup_v*-local*.exe') {
+                if ($existing.Name -match '^MetasequoiaIME_Setup_v(\d+)\.(\d+)\.(\d+)-local(?:_light)?\.exe$') {
+                    $candidate = [version]("{0}.{1}.{2}" -f $Matches[1], $Matches[2], $Matches[3])
+                    if ($candidate -ge [version]'26.0.0' -and
+                        ($null -eq $highestLocalVersion -or $candidate -gt $highestLocalVersion)) {
+                        $highestLocalVersion = $candidate
+                    }
+                }
+            }
         }
-        $baseVersion = (Get-Content -LiteralPath $versionFile -Raw).Trim()
-        if (-not $baseVersion) {
-            throw "版本文件为空：$versionFile"
+        if ($null -eq $highestLocalVersion) {
+            $TargetVersion = '26.0.0-local'
         }
-        $TargetVersion = "$baseVersion-local"
+        else {
+            $TargetVersion = '{0}.{1}.{2}-local' -f $highestLocalVersion.Major, $highestLocalVersion.Minor,
+                ($highestLocalVersion.Build + 1)
+        }
     }
     Write-Host "安装包版本：$TargetVersion"
 
