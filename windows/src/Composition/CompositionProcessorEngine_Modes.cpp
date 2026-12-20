@@ -86,6 +86,31 @@ bool ResolveEnumerationCommaKey(WCHAR wch, _Out_ bool *isEnumerationComma)
     *isEnumerationComma = (Global::EnumerationCommaKeys.load(std::memory_order_relaxed) & bit) != 0;
     return true;
 }
+bool IsFullWidthPunctuationKey(WCHAR wch)
+{
+    switch (wch)
+    {
+    case L'!':
+    case L'?':
+    case L';':
+    case L':':
+    case L',':
+    case L'.':
+    case L'(':
+    case L')':
+    case L'[':
+    case L']':
+    case L'<':
+    case L'>':
+    case L'"':
+    case L'\'':
+    case L'\\':
+    case L'/':
+        return true;
+    default:
+        return false;
+    }
+}
 } // namespace
 
 //+---------------------------------------------------------------------------
@@ -289,12 +314,19 @@ WCHAR CCompositionProcessorEngine::GetSmartPunctuationAscii(WCHAR chinese)
 
 std::wstring CCompositionProcessorEngine::ResolvePunctuation(WCHAR wch, WCHAR precedingChar)
 {
+    // 数字后的全角标点自动按半角标点上屏（如 3，14 → 3,14）。这是输入法的
+    // 默认行为，不依赖智能标点的总开关或“数字后直出”子项。
+    const bool afterDigit = precedingChar >= L'0' && precedingChar <= L'9';
+    if (afterDigit && IsFullWidthPunctuationKey(wch))
+    {
+        return std::wstring(1, wch);
+    }
+
     // Direct ASCII output is opt-in (smart_punctuation_direct_digit and
     // smart_punctuation_direct_letter, both default off): the default path
     // leaves ',' '.' ':' to the reversible space conversion.
     if (Global::SmartPunctuationEnabled.load(std::memory_order_relaxed) && IsSmartAsciiPunctuationKey(wch))
     {
-        const bool afterDigit = precedingChar >= L'0' && precedingChar <= L'9';
         const bool afterLetter =
             (precedingChar >= L'A' && precedingChar <= L'Z') || (precedingChar >= L'a' && precedingChar <= L'z');
         if ((afterDigit && Global::SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed)) ||
